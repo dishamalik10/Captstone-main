@@ -22,7 +22,14 @@ _AMBIGUOUS = {
     "look", "looks", "accessory", "accessories", "garment", "garments", "clothing", "outfit", "outfits",
     "footwear", "heel", "heels", "trench",
 }
-TERMS = sorted((GARMENT_TERMS | {"t-shirts", "tee-shirt"}) - _AMBIGUOUS, key=len, reverse=True)  # longest first: "tank top" before "top"
+# Indian wear: a reply must not invent "your brown kurta" either.
+INDIAN_TERMS = {
+    "kurta", "kurtas", "kurti", "kurtis", "sherwani", "sherwanis", "lehenga", "lehengas", "lehnga",
+    "saree", "sarees", "sari", "anarkali", "sharara", "gharara", "churidar", "salwar", "dhoti",
+    "bandhgala", "nehru jacket", "mojari", "mojaris", "jutti", "juttis", "kolhapuri", "kolhapuris",
+    "dupatta", "choli",
+}
+TERMS = sorted((GARMENT_TERMS | INDIAN_TERMS | {"t-shirts", "tee-shirt"}) - _AMBIGUOUS, key=len, reverse=True)  # longest first: "tank top" before "top"
 _TERM_RE = re.compile(r"\b(" + "|".join(re.escape(term) for term in TERMS) + r")\b")
 _AMBIGUOUS_TERMS = sorted(_AMBIGUOUS - {"look", "looks", "outfit", "outfits", "garment", "garments", "clothing",
                                          "accessory", "accessories", "footwear"}, key=len, reverse=True)
@@ -41,10 +48,11 @@ _SYNONYMS = {
     "t-shirts": "t-shirt", "tee-shirt": "t-shirt",
     "jumper": "sweater",
     "scarves": "scarf",
+    "sari": "saree", "lehnga": "lehenga",
 }
 _EXCUSED = re.compile(
     r"\bif you (?:have|own|'ve got|have got)\b|\bif you've\b|\b(?:don't|do not|doesn't|does not|haven't|have not)"
-    r" (?:have|own)\b|\bno\b|\bwithout\b|\bmissing\b|\black\b|\bisn't\b|\baren't\b|\bnot in your\b",
+    r" (?:have|own)\b|\bno\b|\bwithout\b|\bavoid\b|\bskip\b|\bmissing\b|\black\b|\bisn't\b|\baren't\b|\bnot in your\b",
 )
 
 
@@ -53,7 +61,7 @@ def canonical(term: str) -> str:
     if term in _SYNONYMS:
         return _SYNONYMS[term]
     for suffix in ("es", "s"):
-        if term.endswith(suffix) and term[: -len(suffix)] in GARMENT_TERMS | set(_SYNONYMS):
+        if term.endswith(suffix) and term[: -len(suffix)] in GARMENT_TERMS | INDIAN_TERMS | set(_SYNONYMS):
             term = term[: -len(suffix)]
             break
     return _SYNONYMS.get(term, term)
