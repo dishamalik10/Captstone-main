@@ -37,6 +37,8 @@ from settings import settings
 LOGGER = logging.getLogger(__name__)
 VIEWS = ("front", "side")
 LAYER_ORDER = {"Bottom": 0, "Dress": 0, "Top": 1, "Outerwear": 2}
+# 2: the photo's old top/jacket left beside the hands is removed after an upper render.
+RENDER_PIPELINE = 2
 NOT_RENDERED = {"Footwear", "Accessory"}
 IDLE_UNLOAD_SECONDS = 600
 HEARTBEAT_FRESH_SECONDS = 90
@@ -333,6 +335,8 @@ def request_render(
     if len(items) != len(set(item_ids)):
         raise ValueError("A try-on can only use items from your own wardrobe.")
     cache_key = f"{avatar['avatar_id']}|{','.join(sorted(item_ids))}|{settings.tryon_width}x{settings.tryon_height}|{settings.tryon_steps}"
+    # Bumped when the render pipeline changes what a look shows, so older looks re-render.
+    cache_key += f"|pipeline:{RENDER_PIPELINE}"
     fit_key = tryon_fit.signature(items, *_body_for_fit(user_id)[:2])
     if fit_key:
         # Sizes change the mask (4.11): a new size or new measurements mean a new render.
@@ -573,6 +577,14 @@ def _run(render_id: str) -> None:
             # Shorter bottoms leave slivers of the photo's old trousers beside the hands and
             # over the ankles (areas the mask protects); fill them from their surroundings.
             leftover = body_analysis.leftover_bottom(
+                original, parsing, landmarks, np.asarray(mask) > 0,
+                rendered=person, new_colour=body_analysis.garment_colour_lab(garment),
+            )
+            person = body_analysis.remove_leftover(person, leftover, landmarks)
+        elif region == "upper":
+            # The mask keeps a circle round each hand, so a hand on (or in a pocket of) the
+            # photo's old top keeps a patch of it, which the model then continues.
+            leftover = body_analysis.leftover_upper(
                 original, parsing, landmarks, np.asarray(mask) > 0,
                 rendered=person, new_colour=body_analysis.garment_colour_lab(garment),
             )

@@ -150,7 +150,26 @@ def validate(parsed: ParsedPhoto) -> list[str]:
             warnings.append("Your arms are close to your body, so waist and hip widths may read wider than they are. "
                             "Holding arms slightly away from the sides helps.")
             break
+    if any(_hand_hidden(parsed.parsing, lm, points) for points in ((17, 19, 21), (18, 20, 22))):
+        warnings.append("One of your hands seems hidden (in a pocket or behind you). Try-on looks keep the clothes "
+                        "around a hidden hand, so photos with both hands visible, empty and at your sides look best.")
     return warnings
+
+
+def _hand_hidden(parsing: np.ndarray, lm: np.ndarray, points: tuple[int, ...]) -> bool:
+    """Whether a hand is out of sight: almost no skin around its pose points. (A hand in a
+    pocket still gets confident points, placed on the clothing over it.)"""
+    height, width = parsing.shape
+    reach = max(6, int(height * 0.012))
+    shares = []
+    for index in points:
+        if lm[index, 2] < 0.5:
+            continue
+        x, y = int(lm[index, 0]), int(lm[index, 1])
+        window = parsing[max(0, y - reach):min(height, y + reach), max(0, x - reach):min(width, x + reach)]
+        if window.size:
+            shares.append(float((window == BODY_SKIN).mean()))
+    return bool(shares) and max(shares) < 0.1
 
 
 # -- avatar ---------------------------------------------------------------------------
@@ -506,6 +525,59 @@ def leftover_bottom(
         out = cv2.cvtColor(np.asarray(rendered.convert("RGB")), cv2.COLOR_RGB2LAB).astype(np.float32)
         stale = stale | (np.linalg.norm(out - reference, axis=2) < 32)
     leftover = clothes & similar & (rows_ >= hip_y) & stale
+    return cv2.dilate(leftover.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+
+
+def leftover_upper(
+    original: Image.Image, parsing: np.ndarray, lm: np.ndarray, painted: np.ndarray,
+    rendered: Image.Image, new_colour: np.ndarray | None,
+) -> np.ndarray:
+    """Pixels of the photo's *old* top/jacket that survive an upper-garment render.
+
+    The upper mask keeps a circle around each hand, so a hand resting on or in the old
+    garment (a hand in a blazer pocket) keeps a patch of it, and the model tends to
+    continue that fabric. A pixel counts as left over when it was the old top in the photo
+    and still looks like it after the render. The old colour is sampled on the torso
+    beside the centre line (away from a shirt showing at the neckline or placket). When
+    the new garment's colour is close to the old one, only pixels outside the mask count,
+    so the new garment itself is never taken for a leftover."""
+    import cv2
+
+    height, width = parsing.shape
+    if rendered.size != (width, height) or original.size != (width, height):
+        return np.zeros((height, width), bool)
+    shoulder_y = (lm[L_SHOULDER, 1] + lm[R_SHOULDER, 1]) / 2
+    hip_y = (lm[L_HIP, 1] + lm[R_HIP, 1]) / 2
+    torso = max(1.0, hip_y - shoulder_y)
+    centre_x = (lm[L_SHOULDER, 0] + lm[R_SHOULDER, 0] + lm[L_HIP, 0] + lm[R_HIP, 0]) / 4
+    span = max(1.0, abs(lm[L_SHOULDER, 0] - lm[R_SHOULDER, 0]))
+    rows_, cols = np.arange(height)[:, None], np.arange(width)[None, :]
+    clothes = parsing == CLOTHES
+    off_centre = np.abs(cols - centre_x)
+    sample = (clothes & (rows_ >= shoulder_y + torso * 0.35) & (rows_ <= shoulder_y + torso * 0.9)
+              & (off_centre >= span * 0.12) & (off_centre <= span * 0.4))
+    if sample.sum() < 50:
+        return np.zeros_like(clothes)
+    lab = cv2.cvtColor(np.asarray(original.convert("RGB")), cv2.COLOR_RGB2LAB).astype(np.float32)
+    reference = np.median(lab[sample], axis=0)
+
+    def like_old(pixels: np.ndarray) -> np.ndarray:
+        # Close overall, and close in hue/chroma (a, b) on its own: a pale pink jacket and
+        # light grey jeans are near in lightness but not in colour.
+        return (np.linalg.norm(pixels - reference, axis=2) < 32) & (np.linalg.norm(pixels[..., 1:] - reference[1:], axis=2) < 12)
+
+    was_old = clothes & like_old(lab)
+    out = cv2.cvtColor(np.asarray(rendered.convert("RGB")), cv2.COLOR_RGB2LAB).astype(np.float32)
+    still_old = like_old(out)
+    if new_colour is None or np.linalg.norm(new_colour - reference) <= 40:
+        still_old &= ~painted
+    region = (rows_ >= shoulder_y - torso * 0.12) & (rows_ <= hip_y + torso * 0.45)
+    leftover = was_old & still_old & region
+    # Ignore specks (texture that happens to match); keep patches.
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(leftover.astype(np.uint8), connectivity=8)
+    keep = np.zeros(count, bool)
+    keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= max(40, int(height * width * 0.0002))
+    leftover = keep[labels]
     return cv2.dilate(leftover.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
 
 

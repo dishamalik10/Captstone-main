@@ -74,3 +74,28 @@ def test_legacy_agents_share_local_interface(monkeypatch):
     from tools.llm_client import call_llm
     monkeypatch.setattr(local_llm, "generate_response", lambda prompt, **kwargs: "local:" + prompt)
     assert call_llm("occasion prompt") == "local:occasion prompt"
+
+
+def test_free_text_uses_repeat_penalty_but_json_output_does_not(tmp_path, monkeypatch):
+    path = tmp_path / "tiny.gguf"
+    path.write_bytes(b"mock")
+    kwargs_seen = []
+
+    class MockLlama:
+        def __init__(self, **kwargs):
+            pass
+
+        def create_chat_completion(self, **kwargs):
+            kwargs_seen.append(kwargs)
+            return {"choices": [{"message": {"content": "ok"}}]}
+
+        def apply_chat_template(self, messages, **kwargs):
+            return [1, 2]
+
+    monkeypatch.setitem(sys.modules, "llama_cpp", types.SimpleNamespace(Llama=MockLlama))
+    _replace_settings(monkeypatch, llm_model_path=path)
+    model = LocalLLM()
+    model.generate_response("chat")
+    model.generate_response("pick", response_format={"type": "json_object"})
+    assert kwargs_seen[0]["repeat_penalty"] > 1.0
+    assert "repeat_penalty" not in kwargs_seen[1]

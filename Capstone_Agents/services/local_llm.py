@@ -10,6 +10,11 @@ from settings import settings
 
 LOGGER = logging.getLogger(__name__)
 
+# llama-cpp-python 0.3.x defaults repeat_penalty to 1.0 (off). Without a penalty the small
+# fine-tuned stylist can loop one sentence until max_tokens ("It reads right for a date." x40).
+# 1.1 is llama.cpp's long-standing default. Not applied to schema-constrained JSON output.
+FREE_TEXT_REPEAT_PENALTY = 1.1
+
 
 class LocalModelError(RuntimeError):
     pass
@@ -100,6 +105,8 @@ class LocalLLM:
             )
             if response_format is not None:
                 generation_args["response_format"] = response_format
+            else:
+                generation_args["repeat_penalty"] = FREE_TEXT_REPEAT_PENALTY
             result = self._model.create_chat_completion(**generation_args)
             text = result["choices"][0]["message"]["content"]
             if not isinstance(text, str) or not text.strip():

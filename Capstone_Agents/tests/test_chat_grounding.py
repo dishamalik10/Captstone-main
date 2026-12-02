@@ -76,3 +76,32 @@ def test_second_invention_falls_back_to_the_deterministic_reply(monkeypatch):
 def test_without_a_fallback_an_ungrounded_reply_is_an_error(monkeypatch):
     with pytest.raises(LocalModelError):
         _reply(monkeypatch, ["Add your blazer.", "Add your blazer."], fallback="")
+
+
+def test_looping_reply_keeps_one_copy_of_each_sentence(monkeypatch):
+    loop = ("I'd wear your white tee with the blue jeans. It reads right for a date. "
+            + "It reads right for a date. " * 30 + "It reads")
+    text, _, _ = _reply(monkeypatch, [loop])
+    assert text == "I'd wear your white tee with the blue jeans. It reads right for a date."
+
+
+def test_reply_without_repeats_is_unchanged():
+    reply = "Wear the white tee with blue jeans. The sneakers keep it easy"
+    assert llm_stylist._drop_repeats(reply) == reply
+
+
+def test_looping_history_is_cleaned_before_it_reaches_the_model(monkeypatch):
+    seen = {}
+
+    def generate(prompt, **kwargs):
+        seen["history"] = kwargs["history"]
+        return "I'd go with your white tee and blue jeans."
+
+    monkeypatch.setattr(llm_stylist, "generate_response", generate)
+    llm_stylist.stylist_reply(
+        message="again?", user={"fullName": "Asha"}, wardrobe=WARDROBE,
+        recommendation={"item_ids": ["i1", "i2", "i3"], "items": WARDROBE},
+        conversation_history=[{"role": "assistant", "content": "Nice look. " + "It works. " * 20}],
+        wants_outfit=True, fallback=None, occasion="casual",
+    )
+    assert seen["history"] == [{"role": "assistant", "content": "Nice look. It works."}]
