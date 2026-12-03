@@ -1,4 +1,4 @@
-"""Machine check for testers (README "Which settings for my Mac?", TESTING_8GB.md).
+"""Machine check (README "Which settings for my Mac?"; the host checklist in TESTING.md).
 
     python -m scripts.machine_check              # before starting the server
     python -m scripts.machine_check --server     # while the server runs: adds its memory use

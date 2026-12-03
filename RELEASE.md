@@ -24,7 +24,7 @@ What's left needs accounts that only the owner has. Do the steps in order.
   - `AURA_ALLOWED_ORIGINS=https://app.aurastylist.in`
 
   Check with `python -m scripts.machine_check`: it should say `"profile": "16 GB host"`.
-- [ ] **8 GB testers.** At least one tester has completed `TESTING_8GB.md` with no red memory pressure.
+- [ ] **Joint test session.** `TESTING.md` Part A2 done with 2–3 testers on their phones: no red memory pressure, no 500s in the log, and Part B reports reviewed.
 - [ ] **Measurement accuracy check.** Run it (`Capstone_Agents/training/MEASUREMENT_ACCURACY_PROTOCOL.md`), or accept that estimates are shown as ranges until then. The release doesn't wait for it (VQ12).
 - [ ] **SegFormer licence.** Read NVIDIA's SegFormer licence (https://github.com/NVlabs/SegFormer/blob/master/LICENSE) and confirm non-commercial use is fine (LQ11).
 - [ ] **Privacy policy.** Review the privacy policy text in `Capstone-App/src/screens/legal/privacyPolicy.ts`.
@@ -76,7 +76,7 @@ Do all later DNS changes in Cloudflare, not GoDaddy: after step 3, GoDaddy's DNS
    eas build -p android --profile preview
    ```
    Let EAS create and keep the signing key. Download the `.apk` when the build finishes.
-4. Install it on a real Android phone and run the feature checks in `TESTING_8GB.md` section 1 against the public API.
+4. Install it on a real Android phone and run a few of the feature checks in `TESTING.md` Part B against the public API (`TESTING.md` A3).
 5. Create a GitHub Release (for example `v1.0.0`), attach the `.apk`, and use these install notes:
 
    > **Installing AURA on Android**
@@ -112,4 +112,4 @@ Do all later DNS changes in Cloudflare, not GoDaddy: after step 3, GoDaddy's DNS
 - Watch `Capstone_Agents/logs/aura.log` and `/health` on the host for the first days.
 - Review reports: `python -m scripts.review_reports`.
 - Password reset requests (sent to support; AURA can't send reset emails yet): check that the request really comes from the account's owner, then run `python -m scripts.reset_password --email ...` and reply with the new password.
-- If testers report that Option A works badly, follow the "Machine profiles" rollback in the ENGINEERING_PLAN decision log.
+- Do the 10-minute recheck in `TESTING.md` A3 once the domain is live.

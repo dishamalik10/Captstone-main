@@ -19,7 +19,7 @@ Run these from the repo root:
 
 ## Memory is the main constraint
 
-- **Machine profiles ("Option A"):** testers run 8 GB Macs; the public host is a 16 GB Mac. The code defaults are 8 GB-safe: `AURA_TRYON_ENABLED=0` and `AURA_PRELOAD_VISION=0`. The host turns both on in its `.env`. The rollback to "Option B" is written out in the ENGINEERING_PLAN decision log ("Machine profiles"). `tests/test_machine_profile.py` pins the defaults, so changing them is a deliberate, documented decision.
+- **Machine profiles ("Option A"):** the public host is a 16 GB Mac, and the team has no 8 GB Mac (testers use the hosted app on phones). The code defaults are 8 GB-safe: `AURA_TRYON_ENABLED=0` and `AURA_PRELOAD_VISION=0`. The host turns both on in its `.env`. The rollback to "Option B" is written out in the ENGINEERING_PLAN decision log ("Machine profiles"). `tests/test_machine_profile.py` pins the defaults, so changing them is a deliberate, documented decision.
 - **Child processes:** heavy, rarely used models run in short-lived child processes (SegFormer in `garment_segmenter.py`, ISNet in `tryon_service.cut_garments`). onnxruntime and TensorFlow keep their memory after use, so a new heavy model follows the same pattern, and you measure the API process before and after adding it (`/health` → `resources`, from localhost).
 - **Diffusion model:** the try-on diffusion model lives only in the worker process (`tryon_worker.py`). The API never imports it.
 - **Dev server:** run `uvicorn main:app` without `--reload`; reload re-imports every model on each save.
@@ -35,7 +35,7 @@ Run these from the repo root:
 
 ## Docs to keep current
 
-When a plan step or a finding changes, update its row in the `KNOWN_ISSUES.md` progress table and the progress notes in `ENGINEERING_PLAN.md`, including deviations and what remains unverified. User-facing setup goes in `README.md`. The tester guide is `TESTING_8GB.md`; owner-only release steps are in `RELEASE.md`.
+When a plan step or a finding changes, update its row in the `KNOWN_ISSUES.md` progress table and the progress notes in `ENGINEERING_PLAN.md`, including deviations and what remains unverified. User-facing setup goes in `README.md`. The tester guide is `TESTING.md`; owner-only release steps are in `RELEASE.md`.
 
 ## Secrets and git
 
