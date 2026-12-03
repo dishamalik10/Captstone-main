@@ -239,6 +239,8 @@ class ProfileUpdate(BaseModel):
     stylePreferences: Tags | None = None
     bodyShape: Short | None = None
     skinTone: Short | None = None
+    # Whose clothes the stylist suggests: womenswear, menswear, or both.
+    dressFor: Literal["women", "men", "all"] | None = None
     heightCm: int | None = Field(default=None, ge=50, le=260)
     topSize: str | None = Field(default=None, max_length=20)
     bottomSize: str | None = Field(default=None, max_length=20)

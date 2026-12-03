@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -41,7 +42,55 @@ EXTRA_NAMES = {
     "jumpsuit": "Dress", "playsuit": "Dress", "gown": "Dress", "saree": "Dress",
     "kurta": "Top", "tee": "Top", "jumper": "Top", "crop top": "Top",
     "shrug": "Outerwear", "overcoat": "Outerwear", "trench": "Outerwear",
+    # Indian wear (a lehenga or sherwani set is a complete outfit with its bottom).
+    "sari": "Dress", "lehenga": "Dress", "lehnga": "Dress", "lehenga choli": "Dress",
+    "anarkali": "Dress", "salwar suit": "Dress", "salwar kameez": "Dress",
+    "kurti": "Top", "choli": "Top", "sherwani": "Top", "pathani": "Top",
+    "nehru jacket": "Outerwear", "bandhgala": "Outerwear", "jodhpuri": "Outerwear",
+    "churidar": "Bottom", "salwar": "Bottom", "dhoti": "Bottom", "pyjama": "Bottom",
+    "pajama": "Bottom", "palazzo": "Bottom", "sharara": "Bottom", "gharara": "Bottom",
+    "mojari": "Footwear", "mojaris": "Footwear", "jutti": "Footwear", "juttis": "Footwear",
+    "kolhapuri": "Footwear", "kolhapuris": "Footwear", "dupatta": "Accessory",
 }
+
+
+# Indian wear the photo classifier has no label for (its labels come from a Western
+# catalogue, so a kurta comes out as "Dress"). A shop title naming one of these wins.
+# Most specific first; only the part of the title before " with " counts ("Kurta with
+# Pyjamas" is a kurta).
+_TITLE_TYPES: tuple[tuple[re.Pattern[str], str, str], ...] = tuple(
+    (re.compile(rf"\b(?:{pattern})\b"), name, category) for pattern, name, category in (
+        (r"lehe?n?gas?(?: cholis?)?|lehngas?|chaniya cholis?", "Lehenga", "Dress"),
+        (r"sarees?|saris?", "Saree", "Dress"),
+        (r"anarkalis?", "Anarkali", "Dress"),
+        (r"salwar (?:suits?|kameez)", "Salwar suit", "Dress"),
+        (r"sherwanis?", "Sherwani", "Top"),
+        (r"nehru jackets?|modi jackets?", "Nehru jacket", "Outerwear"),
+        (r"bandhgalas?|jodhpuris?", "Bandhgala", "Outerwear"),
+        (r"pathani(?: suits?)?", "Pathani", "Top"),
+        (r"kurtis?", "Kurti", "Top"),
+        (r"kurtas?(?: sets?)?", "Kurta", "Top"),
+        (r"shararas?", "Sharara", "Bottom"),
+        (r"ghararas?", "Gharara", "Bottom"),
+        (r"churidars?", "Churidar", "Bottom"),
+        (r"dhotis?(?: pants)?", "Dhoti", "Bottom"),
+        (r"salwars?", "Salwar", "Bottom"),
+        (r"mojaris?|mojris?", "Mojari", "Footwear"),
+        (r"juttis?|jootis?", "Jutti", "Footwear"),
+        (r"kolhapuris?", "Kolhapuri", "Footwear"),
+    )
+)
+
+
+def garment_type_from_title(title: str | None) -> tuple[str, str] | None:
+    """(type name, category) when a shop title names Indian wear, else None."""
+    if not title:
+        return None
+    main = re.split(r"\s+with\s+", title.lower())[0]
+    for pattern, name, category in _TITLE_TYPES:
+        if pattern.search(main):
+            return name, category
+    return None
 
 
 def category_for_name(name: str | None) -> str | None:

@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import random
+import re
 import uuid
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -170,6 +171,7 @@ _OCCASION_GROUP = {
     **{name: "formal" for name in ("meeting", "office", "work", "interview", "formal", "smart casual")},
     **{name: "evening" for name in ("date", "party", "festival", "concert")},
     "wedding": "wedding",
+    "festive": "festive",
     **{name: "active" for name in ("gym", "workout", "sport")},
 }
 # Fallback word signals for free-text style tags.
@@ -178,10 +180,41 @@ CASUAL_WORDS = {"casual", "sporty", "street", "lounge", "denim"}
 EVENING_WORDS = {"evening", "lace", "sequin", "party", "one-shoulder", "satin"}
 
 
+# Indian wear, matched by word in the garment's type name (people rename items "Silk kurta").
+# "festive" is Diwali, Eid, puja and similar; a missing "festive" value falls back to "wedding".
+_ETHNIC_FIT: tuple[tuple[re.Pattern[str], dict[str, int]], ...] = tuple(
+    (re.compile(rf"\b(?:{pattern})\b"), table) for pattern, table in (
+        (r"sherwani|bandhgala|jodhpuri",
+         {"formal": 1, "evening": 1, "wedding": 3, "festive": 3, "casual": -3, "active": -3}),
+        (r"lehe?n?ga|lehnga|chaniya choli|choli",
+         {"formal": -1, "evening": 2, "wedding": 3, "festive": 3, "casual": -3, "active": -3}),
+        (r"saree|sari",
+         {"formal": 1, "evening": 2, "wedding": 3, "festive": 3, "casual": -1, "active": -3}),
+        (r"anarkali|sharara|gharara",
+         {"formal": 0, "evening": 2, "wedding": 3, "festive": 3, "casual": -1, "active": -3}),
+        (r"nehru(?: jacket)?|modi jacket",
+         {"formal": 1, "evening": 1, "wedding": 3, "festive": 3, "casual": 0, "active": -3}),
+        (r"kurta|kurti|pathani|salwar kameez|salwar suit",
+         {"formal": 0, "evening": 1, "wedding": 2, "festive": 3, "casual": 1, "active": -2}),
+        (r"churidar|salwar|dhoti|pyjama|pajama|palazzo",
+         {"formal": 0, "evening": 0, "wedding": 2, "festive": 3, "casual": 1, "active": -1}),
+        (r"mojaris?|mojris?|juttis?|kolhapuris?",
+         {"formal": 0, "evening": 1, "wedding": 3, "festive": 3, "casual": 1, "active": -3}),
+        (r"dupatta",
+         {"formal": 0, "evening": 1, "wedding": 2, "festive": 3, "casual": 0, "active": -2}),
+    )
+)
+
+
 def _garment_fit(item: dict[str, Any], group: str) -> int:
-    table = _OCCASION_FIT.get(str(item.get("subcategory", "")).lower())
+    name = str(item.get("subcategory", "")).lower()
+    table = next((fit for pattern, fit in _ETHNIC_FIT if pattern.search(name)), None)
+    if table is None:
+        table = _OCCASION_FIT.get(name)
     if table is None:
         table = _CATEGORY_FIT.get(item.get("category"), {})
+    if group == "festive" and "festive" not in table:
+        group = "wedding"
     return table.get(group, 0)
 
 
@@ -197,9 +230,18 @@ def occasion_score(items: list[dict[str, Any]], occasion: str) -> float:
         return 0.0
     total = weight = 0.0
     core = {"Dress", "Top", "Bottom"}
-    if group in {"formal", "wedding"}:
+    if group in {"formal", "wedding", "festive"}:
         core = core | {"Outerwear"}  # the blazer is what makes a meeting look formal
+    from services.occasion_style import is_ethnic
+
+    ethnic_outfit = group in {"wedding", "festive"} and any(is_ethnic(item) for item in items)
     for item in items:
+        if ethnic_outfit and item.get("category") == "Outerwear" and not is_ethnic(item):
+            # A western coat or blazer over a kurta or lehenga is not the formal layer it is
+            # over a shirt (a Nehru jacket is): a mild minus, at add-on weight.
+            total += 0.5 * -1
+            weight += 0.5
+            continue
         w = 1.0 if item.get("category") in core else 0.5
         total += w * _garment_fit(item, group)
         weight += w
@@ -209,8 +251,10 @@ def occasion_score(items: list[dict[str, Any]], occasion: str) -> float:
     if group == "formal":
         # Lace or party pieces read wrong at a meeting even under a blazer.
         score += 4 * sum(w in tags for w in FORMAL_WORDS) - 4 * sum(w in tags for w in CASUAL_WORDS) - 12 * evening
-    elif group == "wedding":
+    elif group in {"wedding", "festive"}:
         score += 4 * sum(w in tags for w in FORMAL_WORDS) - 4 * sum(w in tags for w in CASUAL_WORDS) + 2 * evening
+        if group == "festive":
+            score += 3 * sum(w in tags for w in ("ethnic", "festive", "traditional"))
     elif group == "evening":
         score += 4 * evening - 3 * sum(w in tags for w in CASUAL_WORDS)
     elif group == "casual":
@@ -226,6 +270,7 @@ def occasion_score(items: list[dict[str, Any]], occasion: str) -> float:
         "party": {"party", "evening", "festival"},
         "date": {"date", "evening", "party"},
         "festival": {"festival", "party", "cultural"},
+        "festive": {"festive", "festival", "ethnic", "traditional", "cultural", "wedding"},
         "travel": {"travel", "casual", "walking"},
         "casual": {"casual", "everyday", "college"},
     }.get(occasion, {occasion})
@@ -632,13 +677,25 @@ def recommend(
     *,
     use_stylist: bool = False,
     surface: str = "recommend",
+    focus_item_ids: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """``focus_item_ids``: when given, only outfits with at least one of these items are
+    ranked (the chat uses it to build Diwali looks around the user's kurta); if none of
+    them make a complete outfit, every candidate is ranked as usual."""
     wardrobe = list_items(user_id, available_only=True)
+    if focus_item_ids:
+        # Focus items first, so the per-category cap never drops them.
+        wardrobe.sort(key=lambda item: item["item_id"] not in focus_item_ids)
     steps = [execution_step("wardrobe_retrieval_agent", "completed", available_items=len(wardrobe))]
     has_feedback = bool(rows("SELECT 1 FROM feedback WHERE user_id=? LIMIT 1", (user_id,)))
     plan = plan_recommendation(occasion, temperature, condition, has_feedback)
     steps.append(execution_step("planner_agent", "completed", plan=plan))
     candidates = _candidates(wardrobe)
+    if focus_item_ids:
+        candidates = [
+            candidate for candidate in candidates
+            if any(item["item_id"] in focus_item_ids for item in candidate)
+        ] or candidates
     steps.append(execution_step("candidate_generation_agent", "completed", candidates_generated=len(candidates), strategy="budget_spread_across_all_complete_cores"))
     if not candidates:
         trace = summarize_agent_run(plan, 0, 0, False)

@@ -138,6 +138,8 @@ export interface Outfit {
   scoreDisclosure?: string;
 }
 
+export type DressFor = 'women' | 'men' | 'all';
+
 export interface User {
   id: string;
   fullName: string;
@@ -147,6 +149,8 @@ export interface User {
   stylePreferences: StylePreference[];
   bodyShape?: BodyShape;
   skinTone?: SkinTone;
+  /** Whose clothes the stylist suggests. */
+  dressFor?: DressFor;
   heightCm?: number;
   topSize?: Size;
   bottomSize?: Size;
