@@ -92,13 +92,13 @@ Do all later DNS changes in Cloudflare, not GoDaddy: after step 3, GoDaddy's DNS
 2. Build:
    ```bash
    cd Capstone-App
-   EXPO_PUBLIC_API_URL=https://api.aurastylist.in npx expo export -p web
+   EXPO_PUBLIC_API_URL=https://api.aurastylist.in npm run export:web
    ```
-   The output goes to `dist/`.
+   The output goes to `dist/`. `export:web` runs `expo export -p web` and then `scripts/prepare-web-dist.js`, which moves the fonts out of `dist/assets/node_modules` (Wrangler's Pages upload skips any `node_modules` folder; without this the live site never gets past its loading spinner).
 3. Check the build:
    - `dist/_headers` exists;
    - `grep -c "<script>" dist/index.html` prints `0` (no inline scripts, which the CSP would block).
-4. Create a Cloudflare Pages project, upload `dist/` (or run `npx wrangler pages deploy dist`), and add the custom domain `app.aurastylist.in` (Pages creates the DNS record itself, because the zone is on Cloudflare).
+4. Create a Cloudflare Pages project, upload `dist/` (or run `npx wrangler pages deploy dist --project-name aura --branch main`; the first `npx wrangler pages project create aura --production-branch main` needs `--force`, because new Wrangler versions create a Worker otherwise), and add the custom domain `app.aurastylist.in` (Pages creates the DNS record itself, because the zone is on Cloudflare).
 5. Open the site and repeat a few of the feature checks.
 
 **iPhone users ("Add to Home Screen"):**
