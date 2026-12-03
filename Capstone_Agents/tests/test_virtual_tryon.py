@@ -342,6 +342,7 @@ def _upper_body():
     return Image.fromarray(photo), parsing, lm
 
 
+@needs_cv2
 def test_old_jacket_left_beside_a_hand_is_found_and_filled():
     from PIL import Image
 
