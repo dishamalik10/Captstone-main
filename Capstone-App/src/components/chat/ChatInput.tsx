@@ -34,7 +34,7 @@ export function ChatInput({ value, onChangeText, onSend, onAttach }: ChatInputPr
         placeholder="Ask your stylist…"
         placeholderTextColor={palette.textTertiary}
         selectionColor={palette.accent}
-        className="flex-1 px-1 py-3 text-text-primary font-body text-base max-h-32"
+        className="flex-1 min-w-0 px-1 py-3 text-text-primary font-body text-base max-h-32"
         multiline
       />
       <Pressable

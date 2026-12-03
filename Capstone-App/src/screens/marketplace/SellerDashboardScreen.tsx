@@ -183,7 +183,7 @@ function ListingRow({ listing }: { listing: Product }) {
               autoFocus
               accessibilityLabel="New price"
               onSubmitEditing={() => void savePrice()}
-              className="flex-1 ml-1 text-text-primary font-body text-base"
+              className="flex-1 min-w-0 ml-1 text-text-primary font-body text-base"
             />
           </View>
           <Button size="sm" label="Save" loading={busy} onPress={() => void savePrice()} />
