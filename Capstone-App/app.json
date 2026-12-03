@@ -48,10 +48,23 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "AURA needs access to your photos to upload wardrobe items."
+          "photosPermission": "AURA needs access to your photos to upload wardrobe items.",
+          "microphonePermission": false
         }
       ],
-      "expo-status-bar"
-    ]
+      "expo-status-bar",
+      [
+        "expo-camera",
+        {
+          "recordAudioAndroid": false
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "bf1cf395-4d20-4f18-8b47-c21bcbe58f57"
+      }
+    },
+    "owner": "akarsh23s-team"
   }
 }
