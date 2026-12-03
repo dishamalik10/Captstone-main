@@ -270,16 +270,12 @@ export function HelpSupportScreen() {
     <SettingsScreen title="Help and support">
       <Text className="text-text-primary font-display text-2xl mb-3">How can we help?</Text>
       <Text className="text-text-secondary font-body text-base leading-6 mb-6">
-        Questions about your wardrobe, outfits or account? Write to the support team or read the FAQ.
+        Questions about your wardrobe, outfits or account? Write to the support team.
       </Text>
       <View className="border-t border-text-primary">
         <View className="flex-row items-center gap-3 min-h-14 border-b border-border">
           <Ionicons name="mail-outline" size={20} color={palette.textPrimary} />
-          <Text selectable className="text-text-primary font-body-medium text-base">support@wearbefore.com</Text>
-        </View>
-        <View className="flex-row items-center gap-3 min-h-14 border-b border-border">
-          <Ionicons name="help-circle-outline" size={20} color={palette.textPrimary} />
-          <Text selectable className="text-text-primary font-body-medium text-base">wearbefore.com/help</Text>
+          <Text selectable className="text-text-primary font-body-medium text-base">support@aurastylist.in</Text>
         </View>
       </View>
     </SettingsScreen>

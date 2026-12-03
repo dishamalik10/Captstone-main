@@ -2,7 +2,7 @@ import { Linking, Text, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { AuthScaffold } from '@/components/shared/AuthScaffold';
 
-const SUPPORT_EMAIL = 'support@wearbefore.com';
+const SUPPORT_EMAIL = 'support@aurastylist.in';
 
 interface ForgotPasswordScreenProps {
   /** Kept for the navigator's API; AURA does not send reset emails yet. */

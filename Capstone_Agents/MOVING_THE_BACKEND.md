@@ -20,7 +20,7 @@ photo references are bare file names inside the uploads folder, and relative pat
    pip install -r requirements.txt            # plus requirements-local.txt for local LLMs / try-on
    python -m uvicorn main:app --host 127.0.0.1 --port 8000
    ```
-5. Point the tunnel (or reverse proxy) for `api.yourdomain.com` at the new machine.
+5. Point the tunnel (or reverse proxy) for `api.aurastylist.in` at the new machine.
    The app's `EXPO_PUBLIC_API_URL` does not change, so no new APK is needed.
 
 On first start, any database rows that still hold old absolute paths are rewritten to
