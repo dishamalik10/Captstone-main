@@ -1,17 +1,17 @@
 /**
  * AURA's privacy policy, shown in the app (Profile → Privacy and data) and before sign-up.
  *
- * DRAFT written from what the code actually does (ENGINEERING_PLAN 4.3). The owner must
- * review it, fill in the effective date, and keep it in step with
- * the code before the public release.
+ * Written from what the code actually does (ENGINEERING_PLAN 4.3) and reviewed against the
+ * live deployment on 2026-12-03. Keep it in step with the code: when a feature starts sending
+ * data somewhere new, add it to "Who else sees your data" and update the date.
  */
-export const PRIVACY_POLICY_UPDATED = '2026-11-27';
+export const PRIVACY_POLICY_UPDATED = '2026-12-03';
 
 export const PRIVACY_POLICY: { heading: string; body: string[] }[] = [
   {
     heading: 'Who runs AURA',
     body: [
-      'AURA is a free, non-commercial student project. It runs on a single computer operated by its developer, reached over the internet through Cloudflare. There are no ads and nothing is sold.',
+      'AURA is a free, non-commercial student project. It runs on a single computer operated by its developer, reached over the internet through Cloudflare. There are no ads, and AURA takes no fees: users can list clothes to sell to each other in the marketplace, and AURA is not part of those sales.',
     ],
   },
   {
@@ -40,6 +40,7 @@ export const PRIVACY_POLICY: { heading: string; body: string[] }[] = [
       'Other AURA users see what you choose to share: listings and their photos, your public profile and posts, and your messages to them. A seller sees the shipping details you enter for their order.',
       'Your body photos, avatar, measurements, try-on looks and wardrobe photos are private to you; photos are shown only through links that expire. Size advice on a listing is worked out for you alone and never shown to the seller.',
       'Outside services: Cloudflare carries the traffic between your device and AURA. When you ask for weather, the city name is sent to OpenWeatherMap. When you import from a shop link, AURA\'s server downloads that page and its photo.',
+      'Some sample photos in the app are loaded by your device directly from Unsplash (images.unsplash.com), which therefore sees your network address, as any website you visit does.',
     ],
   },
   {

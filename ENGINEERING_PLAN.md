@@ -288,6 +288,14 @@ The team now has only 16 GB laptops. The owner's 16 GB MacBook is the public hos
 - **Option A stays as the code default.** It needs no code change, and keeps a smaller machine safe: a grader's laptop, or the Oracle VM in the portability plan. Option B gains nothing when nobody runs the backend except the host. The docs now say 8 GB is **safe by design but untested**; the step 3.2 budget is unmeasured on 8 GB.
 - **Retired:** `TESTING_8GB.md` (it remains in git history). Its memory checks moved to the host checklist in `TESTING.md` A2.
 
+### Track 2: testers, SegFormer licence, privacy policy (decided 2026-12-03)
+
+- **Testers:** realistically **2 testers** use the hosted app before the pitch, then the judges. Not 50–100 public users. Rate limits and the try-on queue stay as built; they are not tuned for more.
+- **SegFormer licence (LQ11), read 2026-12-03:** NVIDIA's licence §3.3 says the Work and derivative works "only may be used or intended for use non-commercially", defined as "for research or evaluation purposes only". The test is purpose, not price. `segformer_b2_clothes` points to the same licence. **Decision: keep `AURA_GARMENT_SEGMENTATION=1`**, because 2 known testers checking the app before a graded pitch, and the judges assessing it, is evaluation. It also keeps demo day free of setting changes. **Rule:** if AURA opens to the public or earns money, set `AURA_GARMENT_SEGMENTATION=0` (the import keeps the whole product photo) or replace the model. A technical reading of the text, not legal advice.
+- **Privacy policy:** reviewed against the live deployment. "Nothing is sold" now says AURA takes no fees and is not part of users' marketplace sales; Unsplash added to outside services (browsers load the sample photos from it); date set to 2026-12-03; the "DRAFT" note removed. Server logs were checked: they record method, path, status and a request ID, not network addresses, which matches the text.
+- **Support email:** the owner turns on Cloudflare Email Routing for `support@aurastylist.in` (no app change).
+- **Testing:** `TESTING.md` A1 (temporary `trycloudflare`/`pages.dev` addresses) is replaced by starting the host on the live domain from the owner's own terminal; A3 becomes the pre-pitch recheck, including the venue Wi-Fi.
+
 ### Domain: `aurastylist.in` (decided 2026-12-03)
 
 The owner is buying `aurastylist.in` from GoDaddy, and the whole app is deployed on it:
@@ -362,7 +370,7 @@ The owner is buying `aurastylist.in` from GoDaddy, and the whole app is deployed
 | LQ8 | Where SegFormer runs | The API process: lazy load, 10-minute idle unload, shares the 2-concurrent limit |
 | LQ9 | Label mapping | As in the §4.2b table, with a 2% minimum area |
 | LQ10 | Plan placement | Step 4.2b; not a release blocker |
-| LQ11 | Licence | Accept non-commercial terms for a free release; record it; revisit if AURA is monetised |
+| LQ11 | Licence | Accept non-commercial terms for a free release; record it; revisit if AURA is monetised. Read 2026-12-03: "research or evaluation purposes only"; kept on for 2 testers + judges (see Track 2 in the decision log) |
 
 ### Virtual Look fit (2026-11-27)
 
