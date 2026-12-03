@@ -1,6 +1,6 @@
 # Testing AURA (joint session on the hosted app)
 
-**Format:** testers use the app the owner hosts, on their own phones. Nobody installs the backend. One session takes about 30 minutes, with 2–3 testers at the same time on a call, while the owner watches the host. (Decided 2026-12-03; see the ENGINEERING_PLAN decision log, "Testing without 8 GB machines".)
+**Format:** testers use the app the owner hosts, on their own phones. Nobody installs the backend. One session takes about 30 minutes, with the testers (2 expected) at the same time on a call, while the owner watches the host. (Decided 2026-12-03; see the ENGINEERING_PLAN decision log, "Testing without 8 GB machines".)
 
 - **Part A** is for the owner: how to host the session.
 - **Part B** is for testers: what to check and what to send back.
@@ -9,36 +9,33 @@
 
 ## Part A: hosting the session (owner)
 
-### A1. Before the domain is live: temporary addresses
+### A1. Start the host
 
-The web app goes on Cloudflare Pages' free `pages.dev` address, and the API on a temporary Cloudflare address. The APK is not tested in this phase: its API address is built in, and the temporary one changes on every restart.
+The app is live at `https://app.aurastylist.in` (web) and `https://api.aurastylist.in` (API), so testers need only that link. The web app is on Cloudflare Pages and keeps running on its own; the **API and the tunnel run on the host Mac** and must be started from your own terminal (Zed's is fine), not from an AI agent session, so they keep running when that session ends.
 
-1. **API.** Start it with the host settings (`AURA_TRYON_ENABLED=1`, `AURA_PRELOAD_VISION=1`) and no `--reload`:
-   ```bash
-   cd Capstone_Agents && source .venv/bin/activate
-   python -m uvicorn main:app --host 127.0.0.1 --port 8000
-   ```
-2. **Temporary tunnel** (no Cloudflare account needed), in a second terminal:
-   ```bash
-   cloudflared tunnel --url http://127.0.0.1:8000
-   ```
-   It prints `https://<random>.trycloudflare.com`; call it `API` below. Keep this terminal open: closing it, or restarting, gives a new address and means a new web build.
-3. **Web build** pointing at it. The security headers only allow `api.aurastylist.in`, so swap the host in the **built copy** only, never in `public/_headers`:
-   ```bash
-   cd Capstone-App
-   EXPO_PUBLIC_API_URL=https://<random>.trycloudflare.com npx expo export -p web
-   sed -i '' 's/api\.aurastylist\.in/<random>.trycloudflare.com/g' dist/_headers
-   grep -c "trycloudflare" dist/_headers   # must print 1 (the policy line)
-   ```
-4. **Deploy:** `npx wrangler login` once (it opens the browser for your Cloudflare account), then `npx wrangler pages deploy dist --project-name aura`. Testers use the project address (`https://aura.pages.dev`, or whatever name Pages gives the project), not the per-deploy `https://<hash>.aura.pages.dev` link, because CORS allows exactly one origin.
-5. **Allow that origin.** In `Capstone_Agents/.env`, set `AURA_ALLOWED_ORIGINS=https://aura.pages.dev` (the exact project address, no trailing slash), then restart the API from step 1. The tunnel can keep running.
-6. **Smoke test** from your phone on mobile data (not your Wi-Fi): open the Pages address, sign up, and add one wardrobe photo.
+Three terminals:
+
+```bash
+# 1. Keep the Mac awake (leave running)
+caffeinate -dims
+
+# 2. API: host settings come from Capstone_Agents/.env (AURA_TRYON_ENABLED=1, AURA_PRELOAD_VISION=1,
+#    AURA_ALLOWED_ORIGINS=https://app.aurastylist.in). Never use --reload.
+cd Capstone_Agents && .venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000
+
+# 3. Tunnel: api.aurastylist.in → 127.0.0.1:8000 (config in ~/.cloudflared/config.yml)
+cloudflared tunnel run aura
+```
+
+Check from the host: `curl https://api.aurastylist.in/health` prints `{"status":"ok"}`. Then, from your phone **on mobile data** (some Wi-Fi filters block new domains), open `https://app.aurastylist.in`, sign in and add one wardrobe photo.
+
+If only one of the API or the tunnel stopped, restart just that one. If you change `.env`, restart the API.
 
 ### A2. During the session
 
 - [ ] The Mac is plugged in, with `caffeinate -dims` running in a terminal so it doesn't sleep.
 - [ ] Only the API, the tunnel and Activity Monitor are open: no browser tabs, Expo or IDE.
-- [ ] Send testers the Pages address and Part B.
+- [ ] Send testers `https://app.aurastylist.in` and Part B.
 - [ ] Every few minutes, and straight after anyone's try-on render, run:
   ```bash
   python -m scripts.machine_check --server
@@ -53,14 +50,13 @@ The web app goes on Cloudflare Pages' free `pages.dev` address, and the API on a
 - a chat reply slower than 30 s;
 - any 500 error in the log.
 
-### A3. After the domain is live: 10-minute recheck
+### A3. Before the pitch: 10-minute recheck
 
-Do this once `RELEASE.md` §1–§4 are done.
-- [ ] `AURA_ALLOWED_ORIGINS=https://app.aurastylist.in`, then restart the API.
-- [ ] `https://app.aurastylist.in`: sign in, add a photo, chat once.
-- [ ] `https://aurastylist.in` redirects to the app.
-- [ ] The APK (built against `api.aurastylist.in`) on one Android phone: sign in, add a photo, chat once, and **Try it on** once.
+- [ ] A1 done; `https://aurastylist.in` redirects to the app.
+- [ ] `https://app.aurastylist.in`: sign in, add a photo, chat once, **Try it on** once.
+- [ ] The APK (built against `api.aurastylist.in`) on one Android phone: the same four steps.
 - [ ] Send a test mail to `support@aurastylist.in` and check that it arrives.
+- [ ] Open the app on the venue's Wi-Fi. If it is blocked, use a phone hotspot.
 
 ---
 
