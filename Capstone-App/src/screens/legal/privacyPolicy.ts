@@ -2,7 +2,7 @@
  * AURA's privacy policy, shown in the app (Profile → Privacy and data) and before sign-up.
  *
  * DRAFT written from what the code actually does (ENGINEERING_PLAN 4.3). The owner must
- * review it, fill in the contact address and effective date, and keep it in step with
+ * review it, fill in the effective date, and keep it in step with
  * the code before the public release.
  */
 export const PRIVACY_POLICY_UPDATED = '2026-11-27';
@@ -63,6 +63,6 @@ export const PRIVACY_POLICY: { heading: string; body: string[] }[] = [
   },
   {
     heading: 'Contact',
-    body: ['Questions or requests: use the address on the Help and support screen.'],
+    body: ['Questions or requests: email support@aurastylist.in.'],
   },
 ];

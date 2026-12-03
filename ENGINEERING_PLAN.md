@@ -11,18 +11,19 @@ Audit revision 2 (commit `d07801c`), updated with the decisions from the 2026-11
 | Backend host | **The project owner's 16 GB Apple Silicon Mac** (corrected 2026-11-27; earlier recorded as 8 GB) | Q1a, Q3 |
 | Development and testing | **8 GB Macs must run the app.** Code defaults and `.env.example` are 8 GB-safe: try-on off, CNN loaded on first use. The host turns both on in its `.env` (decision log: "Machine profiles") | — |
 | Portability | Keep the backend movable to an Oracle Cloud Always-Free ARM VM (or a 16 GB CPU VM), with try-on turned off there. No move planned yet | Q14 |
-| Public URL | A Cloudflare **named** tunnel on an owned domain: `api.yourdomain.com` (HTTPS). Uvicorn listens on `127.0.0.1` only | Q7 |
+| Domain | **`aurastylist.in`**, registered at GoDaddy, DNS on Cloudflare (nameservers changed at GoDaddy). `app.` serves the web app, `api.` the API; the bare domain and `www` redirect to `app.` (decided 2026-12-03) | Q7, Q21 |
+| Public URL | A Cloudflare **named** tunnel on the domain: `api.aurastylist.in` (HTTPS). Uvicorn listens on `127.0.0.1` only | Q7 |
 | Uptime | The app is down whenever the Mac sleeps or the server isn't running. There is no launchd service and no keep-awake. Clients must handle this gracefully | Q13 |
 | Start command | `python -m uvicorn main:app --host 127.0.0.1 --port 8000` (**no `--reload`**) plus `cloudflared tunnel run aura`. The API starts the try-on worker itself | Q13, Q15 |
 | Android | APK built with **EAS Build** (APK profile), package ID **`com.aurastylist.app`**, EAS-managed signing key, published on **GitHub Releases** | Q17 |
 | iPhone | The **web app** (Safari, "Add to Home Screen"). No Apple Developer Program for now | Q20 |
-| Web | The `npx expo export -p web` output hosted on **Cloudflare Pages** at `app.yourdomain.com`. Android users can also use it | Q20, Q21 |
+| Web | The `npx expo export -p web` output hosted on **Cloudflare Pages** at `app.aurastylist.in`. Android users can also use it | Q20, Q21 |
 
 ```
 Android APK ──┐
-              ├──▶ https://api.yourdomain.com ──(Cloudflare tunnel)──▶ Mac: uvicorn 127.0.0.1:8000
-Web (Pages) ──┘        (CORS: only app.yourdomain.com)                 ├─ SQLite + uploads/
-app.yourdomain.com                                                     ├─ stylist 1.5B GGUF (chat + picking)
+              ├──▶ https://api.aurastylist.in ──(Cloudflare tunnel)──▶ Mac: uvicorn 127.0.0.1:8000
+Web (Pages) ──┘        (CORS: only app.aurastylist.in)                 ├─ SQLite + uploads/
+app.aurastylist.in                                                     ├─ stylist 1.5B GGUF (chat + picking)
                                                                        └─ child process: try-on worker
 ```
 
@@ -93,10 +94,10 @@ app.yourdomain.com                                                     ├─ st
 | 4.4 | Report and block: users can report a listing, a marketplace message or a social post, and block a user. Blocked users can't message you, and their content is hidden. Reports go into a `reports` table that you review by hand | open sign-up gap | final confirmation |
 | 4.5 | Chat grounding: check each reply for garment terms that aren't in the shown outfit or the wardrobe. Regenerate once, then fall back to the deterministic reply. Track the rate of invented pieces on a fixed prompt set for the report | M16 | Q5 |
 | 4.6 | Frontend session handling: clear the token **only on 401**; add an axios 401 interceptor; show a "can't reach AURA's server" screen on network errors; close the realtime socket on logout; don't log out on a profile-setup failure | M9 | Q13 |
-| 4.7 | Web-specific: CORS allows only `app.yourdomain.com`; a strict Content-Security-Policy via Cloudflare Pages `_headers`; **7-day sessions for web clients**; a "log out of all devices" option. Tokens stay in `localStorage` for v1 | L3 | Q21, Q22 |
+| 4.7 | Web-specific: CORS allows only `app.aurastylist.in`; a strict Content-Security-Policy via Cloudflare Pages `_headers`; **7-day sessions for web clients**; a "log out of all devices" option. Tokens stay in `localStorage` for v1 | L3 | Q21, Q22 |
 | 4.8 | Remaining input and response hygiene: `EmailStr`; `max_length` on the remaining fields; media-ID-only `avatarUrl`, `outfit_image_url` and `ProductCreate.image_urls` (or remove the JSON create route); decode and re-encode every upload, including public listing photos, and strip EXIF; authenticated `/weather` with per-city caching; minimal unauthenticated `/health` and `/tryon/status`; a generic signup-conflict message | M4, M2, L4, L5, L19 | — |
-| 4.9 | Release Android: add `android.package: "com.aurastylist.app"` to `app.json` and an `eas.json` with an APK profile, with `EXPO_PUBLIC_API_URL=https://api.yourdomain.com`. Run `eas build -p android --profile preview` and publish on GitHub Releases with install notes ("allow unknown apps") | — | Q17 |
-| 4.10 | Release web: `npx expo export -p web` with the same API URL, deployed to Cloudflare Pages at `app.yourdomain.com`, with iPhone "Add to Home Screen" instructions | — | Q20, Q21 |
+| 4.9 | Release Android: add `android.package: "com.aurastylist.app"` to `app.json` and an `eas.json` with an APK profile, with `EXPO_PUBLIC_API_URL=https://api.aurastylist.in`. Run `eas build -p android --profile preview` and publish on GitHub Releases with install notes ("allow unknown apps") | — | Q17 |
+| 4.10 | Release web: `npx expo export -p web` with the same API URL, deployed to Cloudflare Pages at `app.aurastylist.in`, with iPhone "Add to Home Screen" instructions | — | Q20, Q21 |
 | 4.11 | **Virtual Look fit** (see §4.11 below; do it before 4.9/4.10): measurements in cm from front and side photos scaled by height, garment size labels with a generic size chart, size advice per body zone, and a try-on mask built from the body outline. **Release check:** a tape-measured accuracy test on 5–10 volunteers before deploying | Virtual Look quality | VQ1–VQ15 |
 
 **Progress (2026-11-27, uncommitted): 4.1–4.8 and 4.2b are implemented** (see the KNOWN_ISSUES.md progress table for evidence). Backend: 268 tests pass locally, and 266 pass with 2 model-dependent skips in a clean environment with the CI requirements. App: `tsc --noEmit` is clean and the web export builds. Deviations from the designs above:
@@ -278,6 +279,22 @@ Not yet verified for 4.11:
 
 ## Decision log (2026-11-27)
 
+### Domain: `aurastylist.in` (decided 2026-12-03)
+
+The owner is buying `aurastylist.in` from GoDaddy, and the whole app is deployed on it:
+
+| Host | Serves |
+|---|---|
+| `app.aurastylist.in` | The web app (Cloudflare Pages) |
+| `api.aurastylist.in` | The API (Cloudflare Tunnel to the host Mac) |
+| `aurastylist.in`, `www.aurastylist.in` | 301 redirect to `app.` |
+
+- **Why Cloudflare DNS:** GoDaddy stays the registrar, but its nameservers are replaced with Cloudflare's. A named tunnel and a Pages custom domain both need the zone on Cloudflare. With DNS left at GoDaddy, Pages would need hand-made CNAMEs and the tunnel would not route.
+- **Why the web app on `app.` and not the bare domain:** CORS allows exactly one origin (`AURA_ALLOWED_ORIGINS=https://app.aurastylist.in`), and Pages serves a subdomain without CNAME flattening. The bare domain redirects, so users can type either.
+- **Code changes:** the `api.yourdomain.com` placeholders are now `api.aurastylist.in` in `Capstone-App/eas.json` (both APK profiles) and in `Capstone-App/public/_headers` (CSP `img-src` and `connect-src`, including `wss:`). `.env.example` shows the origin. The steps are in `RELEASE.md` §1–§4.
+- **Support address:** `support@aurastylist.in` replaces the old `support@wearbefore.com` in Forgot password, Help and support, and the privacy policy. Help and support also drops a `wearbefore.com/help` link to a page that never existed. The address works only once Cloudflare Email Routing forwards it to a real inbox (`RELEASE.md` §1).
+- **Unverified until the domain is live:** the nameserver change, the tunnel, Pages, the redirect, and an APK built against the real API.
+
 ### Machine profiles: 8 GB-safe defaults ("Option A", decided 2026-11-27)
 
 - **Context:** the public host is the owner's 16 GB Mac; teammates test on Macs with as little as 8 GB.
@@ -302,7 +319,7 @@ Not yet verified for 4.11:
 | Q4 | Event-loop blocking | `def` routes + CNN pre-loaded + concurrency cap of 2 |
 | Q5 | Chat grounding | Validate → regenerate once → deterministic fallback |
 | Q6 | Bandit | Fix N+1 queries, whole-wardrobe load and lost updates now |
-| Q7 | Tunnel | Cloudflare named tunnel on an owned domain |
+| Q7 | Tunnel | Cloudflare named tunnel on an owned domain: `aurastylist.in` (GoDaddy registrar, Cloudflare DNS) |
 | Q8 | Chat model | Fine-tuned stylist 1.5B for chat and picking |
 | Q9 | Try-on | Separate process + per-user, daily and global limits + 7-day retention |
 | Q10 | Body data | Consent, delete body data, minimise parsing data, delete account, privacy policy |
@@ -316,7 +333,7 @@ Not yet verified for 4.11:
 | Q18 | Logs | INFO to a rotating file; only WARNING+ in the terminal |
 | Q19 | Order | Foundations → stop freezes and limit work → measure memory → harden, then ship |
 | Q20 | iPhone | Web app; Android gets APK + web |
-| Q21 | Web hosting | Cloudflare Pages at `app.yourdomain.com` |
+| Q21 | Web hosting | Cloudflare Pages at `app.aurastylist.in` |
 | Q22 | Web token | `localStorage` + 7-day web sessions + CSP + log out everywhere |
 | — | Report / block | Added to step 4 (4.4) |
 
