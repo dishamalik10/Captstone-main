@@ -279,6 +279,10 @@ Not yet verified for 4.11:
 
 ## Decision log (2026-11-27)
 
+### Try-on model: FASHN VTON 1.5 trial (parked 2026-12-03)
+
+The owner trialled FASHN VTON 1.5, a maskless, Apache-2.0 model, as a CatVTON replacement on the 16 GB host. It needed three local patches to run on Apple Silicon. Its quality on cleanly cut-out garments was clearly better on our hard cases: no leftovers beside hidden hands. But a render took **8–10 minutes** on MPS, and a garment photographed on a busy background failed. **Decision: keep CatVTON for launch.** Revisit only after deployment if time allows, starting from `Capstone_Agents/training/FASHN_VTON_TRIAL.md` (results, patches, next steps). Licence note: its human parser carries NVIDIA's SegFormer terms, so the pipeline is non-commercial, like CatVTON.
+
 ### Testing without 8 GB machines (decided 2026-12-03)
 
 The team now has only 16 GB laptops. The owner's 16 GB MacBook is the public host, and it runs every feature fine.
