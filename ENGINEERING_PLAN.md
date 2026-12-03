@@ -107,6 +107,8 @@ app.yourdomain.com                                                     ├─ st
 
 Not yet verified: any of the new screens on a real phone or browser; render-time re-parsing on a real person photo; the CSP with the real domain; the CI workflow on GitHub. In 3 of ~7 local runs the test process took up to 16 minutes to *exit* after all tests had passed (in 40–70 s). This was seen while the `uvicorn --reload` dev server was running and 2.7 GB of swap was in use; the cause is not confirmed.
 
+**Progress (2026-12-01, uncommitted): try-on leftovers of the old top.** `leftover_upper` + `remove_leftover` after each upper layer (mirrors `leftover_bottom`); hue check added so pale pink vs light grey jeans is not confused. Render cache key gains `pipeline:2`. `validate` warns about a hidden hand (`_hand_hidden`). The mask itself is untouched (`tryon_mask` identical; no-fit masks unchanged). Verified with two real renders on the 8 GB Mac. An "open jacket" mask was tried and removed (see KNOWN_ISSUES).
+
 **Progress (2026-11-27, uncommitted): 4.11 is implemented; 4.9 and 4.10 are prepared** (code and config; the builds and deploys need the owner's accounts, see `RELEASE.md`).
 
 - **4.11 code:**
@@ -353,3 +355,7 @@ Not yet verified for 4.11:
 | VQ13 | Side photo | Deleted after the measurements are computed |
 | VQ14 | Profile sizes | `topSize` / `bottomSize` are the fallback for advice |
 | VQ15 | Ranking | Size advice is display only in v1 |
+
+### Chat reply repetition (2026-11-27)
+
+Seen live: a chat reply from the fine-tuned stylist repeated "It reads right for a date." until the 260-token limit. Cause: llama-cpp-python 0.3.x sets `repeat_penalty=1.0` (off) by default, and the looping reply was stored and fed back in the last 8 turns of history. Decision: `services/local_llm.py` passes `repeat_penalty=1.1` (llama.cpp's classic default) for free-text generation only; schema-constrained JSON (the outfit pick) is unchanged. `llm_stylist._plain` and the history builder keep one copy of each sentence and drop a trailing fragment when a loop was cut off. A reply with no repeated sentence is unchanged. Unverified: the penalty's effect on the grounding rate (`python -m scripts.evaluate_chat_grounding` was not rerun) and on Qwen2.5-3B (`AURA_CHAT_USE_STYLIST=0`). Still open: the stylist sometimes rambles about other occasions without repeating; a sentence cap is not applied.

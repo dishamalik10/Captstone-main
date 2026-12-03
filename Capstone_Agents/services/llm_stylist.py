@@ -114,7 +114,8 @@ def stylist_reply(*, message: str, user: dict[str, Any], wardrobe: list[dict[str
 
     history = [
         {"role": "assistant" if turn.get("role") == "assistant" else "user",
-         "content": str(turn.get("content", ""))[:600]}
+         # Earlier looping replies are stored as-is; feeding them back makes the model loop again.
+         "content": _drop_repeats(str(turn.get("content", "")))[:600]}
         for turn in conversation_history[-8:]
         if str(turn.get("content", "")).strip()
     ]
@@ -165,9 +166,32 @@ def stylist_reply(*, message: str, user: dict[str, Any], wardrobe: list[dict[str
 
 
 def _plain(response: str) -> str:
-    """The app renders plain text, so strip markdown emphasis and heading marks."""
+    """The app renders plain text, so strip markdown emphasis and heading marks.
+
+    Also drops repeated sentences: a looping model otherwise fills the reply with the same
+    sentence until the token limit.
+    """
     response = re.sub(r"(?m)^\s*#+\s*", "", response)
-    return re.sub(r"\*\*|__|`", "", response).strip()
+    return _drop_repeats(re.sub(r"\*\*|__|`", "", response).strip())
+
+
+def _drop_repeats(text: str) -> str:
+    """Keep the first copy of each sentence; drop a trailing fragment cut off by max_tokens.
+
+    A reply without any repeated sentence and ending in punctuation is returned unchanged.
+    """
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s]
+    seen: set[str] = set()
+    kept: list[str] = []
+    for sentence in sentences:
+        key = re.sub(r"[^a-z0-9 ]", "", sentence.lower()).strip()
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append(sentence)
+    if len(kept) < len(sentences) and len(kept) > 1 and not re.search(r"[.!?][\"')]*$", kept[-1]):
+        kept.pop()  # the loop was cut off mid-sentence by the token limit
+    return " ".join(kept)
 
 
 PICK_SCHEMA = {

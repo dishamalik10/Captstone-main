@@ -320,3 +320,61 @@ def test_old_trousers_left_beside_hands_and_ankles_are_found_and_filled():
     same = ba.leftover_bottom(original, parsing, lm, painted, rendered=Image.fromarray(rendered),
                               new_colour=ba.garment_colour_lab(Image.new("RGB", (40, 40), (20, 20, 22))))
     assert not same[245:255, 72:78].any()
+
+
+def _upper_body():
+    """A pink jacket on a torso, a hand resting on it at the hip, light grey jeans below."""
+    from PIL import Image
+
+    height, width = 400, 200
+    lm = np.zeros((33, 3), dtype=np.float32)
+    lm[:, 2] = 1
+    for index, (x, y) in {ba.L_SHOULDER: (140, 60), ba.R_SHOULDER: (60, 60), ba.L_HIP: (125, 200),
+                          ba.R_HIP: (75, 200), ba.L_KNEE: (120, 300), ba.R_KNEE: (80, 300),
+                          ba.L_ANKLE: (118, 380), ba.R_ANKLE: (82, 380)}.items():
+        lm[index, :2] = (x, y)
+    parsing = np.zeros((height, width), dtype=np.uint8)
+    parsing[60:240, 55:145] = ba.CLOTHES                        # pink jacket, down past the hips
+    parsing[240:390, 70:130] = ba.CLOTHES                       # jeans
+    photo = np.full((height, width, 3), 236, dtype=np.uint8)
+    photo[60:240, 55:145] = (225, 160, 175)
+    photo[240:390, 70:130] = (170, 175, 180)
+    return Image.fromarray(photo), parsing, lm
+
+
+@needs_cv2
+def test_old_jacket_left_beside_a_hand_is_found_and_filled():
+    from PIL import Image
+
+    original, parsing, lm = _upper_body()
+    rendered = np.asarray(original).copy()
+    rendered[60:230, 55:145] = (120, 115, 100)                  # the new khaki jacket...
+    rendered[200:230, 125:145] = (225, 160, 175)                # ...but the patch by the hand stayed pink
+    painted = np.zeros(parsing.shape, bool)
+    painted[60:230] = True
+    painted[195:235, 120:150] = False                           # the circle protected round the hand
+    new = ba.garment_colour_lab(Image.new("RGB", (40, 40), (120, 115, 100)))
+    leftover = ba.leftover_upper(original, parsing, lm, painted, Image.fromarray(rendered), new)
+    assert leftover[205:225, 128:142].all()
+    assert not leftover[100:180, 70:120].any()                  # the new jacket is left alone
+    assert not leftover[250:390].any()                          # light grey jeans: not pink, not touched
+    fixed = np.asarray(ba.remove_leftover(Image.fromarray(rendered), leftover, lm)).astype(int)
+    assert abs(fixed[215, 135] - np.array([225, 160, 175])).sum() > 60   # no pink left
+
+    # Same colour as the old jacket: only pixels outside the mask can be leftovers.
+    same = ba.garment_colour_lab(Image.new("RGB", (40, 40), (225, 160, 175)))
+    rendered[60:230, 55:145] = (225, 160, 175)
+    kept = ba.leftover_upper(original, parsing, lm, painted, Image.fromarray(rendered), same)
+    assert not kept[100:180, 70:120].any()
+
+
+def test_a_hidden_hand_gets_a_photo_tip_and_visible_hands_do_not():
+    parsed = synthetic_person()
+    hint = "hands visible"
+    assert not any(hint in w for w in ba.validate(parsed))            # both hands on skin
+    parsing = parsed.parsing.copy()
+    for i in (17, 19, 21):                                             # left hand in a pocket:
+        x, y = int(parsed.landmarks[i, 0]), int(parsed.landmarks[i, 1])
+        parsing[y - 20:y + 20, x - 20:x + 20] = ba.CLOTHES             # clothing where the hand is
+    hidden = ba.ParsedPhoto(image=parsed.image, parsing=parsing, landmarks=parsed.landmarks)
+    assert any(hint in w for w in ba.validate(hidden))
