@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/Input';
 import { Chip } from '@/components/ui/Chip';
 import { ScreenWrapper } from '@/components/shared/ScreenWrapper';
 import { STYLE_PREFERENCES, BODY_SHAPES, SKIN_TONES, SIZES } from '@/constants/categories';
-import type { StylePreference, BodyShape, SkinTone, Size, User } from '@/types';
+import type { StylePreference, BodyShape, SkinTone, Size, User, DressFor } from '@/types';
 import { hapticLight } from '@/utils/haptics';
 import { cn } from '@/utils/helpers';
 import { useThemeColors } from '@/hooks/useThemeColors';
@@ -26,6 +26,7 @@ interface ProfileSetupScreenProps {
     avatarUrl?: string;
     fullName: string;
     stylePreferences: StylePreference[];
+    dressFor: DressFor;
     heightCm: number;
     bodyShape: BodyShape;
     topSize: Size;
@@ -39,6 +40,12 @@ const STEPS = [
   { title: 'Your style', subtitle: 'Pick any that feel like you. You can change these anytime.' },
   { title: 'Fit and sizing', subtitle: 'Used only to suggest proportions and sizes. Edit it whenever you like.' },
   { title: 'Colour profile', subtitle: 'Helps suggest colours you may enjoy. Your taste always comes first.' },
+];
+
+const DRESS_FOR_OPTIONS: { key: DressFor; label: string }[] = [
+  { key: 'women', label: 'Womenswear' },
+  { key: 'men', label: 'Menswear' },
+  { key: 'all', label: 'Both' },
 ];
 
 const BODY_NOTES: Record<string, string> = {
@@ -60,6 +67,7 @@ export function ProfileSetupScreen({
   const [avatarUrl, setAvatarUrl] = useState<string | undefined>(initialData?.avatarUrl);
   const [fullName, setFullName] = useState(initialData?.fullName ?? '');
   const [styles, setStyles] = useState<StylePreference[]>(initialData?.stylePreferences ?? []);
+  const [dressFor, setDressFor] = useState<DressFor>(initialData?.dressFor ?? 'all');
   const [heightCm, setHeightCm] = useState(String(initialData?.heightCm ?? 178));
   const [useFt, setUseFt] = useState(false);
   const [bodyShape, setBodyShape] = useState<BodyShape>(initialData?.bodyShape ?? 'athletic');
@@ -95,6 +103,7 @@ export function ProfileSetupScreen({
           avatarUrl,
           fullName,
           stylePreferences: styles,
+          dressFor,
           heightCm: parseInt(heightCm, 10) || 178,
           bodyShape,
           topSize,
@@ -163,16 +172,37 @@ export function ProfileSetupScreen({
           )}
 
           {step === 1 && (
-            <View className="flex-row flex-wrap">
-              {STYLE_PREFERENCES.map((s) => (
-                <Chip
-                  key={s.key}
-                  label={s.label}
-                  selected={styles.includes(s.key)}
-                  onPress={() => toggleStyle(s.key)}
-                  icon={styles.includes(s.key) ? 'checkmark' : undefined}
-                />
-              ))}
+            <View>
+              <Text className="text-text-primary font-body-semibold text-base mb-1">Suggest clothes from</Text>
+              <Text className="text-text-tertiary font-body text-sm mb-4">
+                For occasion looks, like a kurta or a lehenga for Diwali.
+              </Text>
+              <View className="flex-row flex-wrap mb-8" accessibilityRole="radiogroup">
+                {DRESS_FOR_OPTIONS.map((option) => (
+                  <Chip
+                    key={option.key}
+                    label={option.label}
+                    selected={dressFor === option.key}
+                    onPress={() => {
+                      hapticLight();
+                      setDressFor(option.key);
+                    }}
+                    icon={dressFor === option.key ? 'checkmark' : undefined}
+                  />
+                ))}
+              </View>
+              <Text className="text-text-primary font-body-semibold text-base mb-3">Styles you like</Text>
+              <View className="flex-row flex-wrap">
+                {STYLE_PREFERENCES.map((s) => (
+                  <Chip
+                    key={s.key}
+                    label={s.label}
+                    selected={styles.includes(s.key)}
+                    onPress={() => toggleStyle(s.key)}
+                    icon={styles.includes(s.key) ? 'checkmark' : undefined}
+                  />
+                ))}
+              </View>
             </View>
           )}
 

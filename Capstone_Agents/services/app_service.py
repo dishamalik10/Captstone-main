@@ -39,6 +39,7 @@ def _public_user(record: dict[str, Any]) -> dict[str, Any]:
         "stylePreferences": profile.get("stylePreferences", []),
         "bodyShape": profile.get("bodyShape"),
         "skinTone": profile.get("skinTone"),
+        "dressFor": profile.get("dressFor") or "all",
         "heightCm": profile.get("heightCm"),
         "topSize": profile.get("topSize"),
         "bottomSize": profile.get("bottomSize"),
@@ -131,7 +132,7 @@ def update_user(user_id: str, data: dict[str, Any]) -> dict:
     if not current:
         raise KeyError(user_id)
     profile = json.loads(current.get("profile_json") or "{}")
-    for key in ("stylePreferences", "bodyShape", "skinTone", "heightCm", "topSize", "bottomSize", "profileComplete"):
+    for key in ("stylePreferences", "bodyShape", "skinTone", "dressFor", "heightCm", "topSize", "bottomSize", "profileComplete"):
         if key in data:
             profile[key] = data[key]
     with connection() as db:
@@ -150,15 +151,47 @@ def update_user(user_id: str, data: dict[str, Any]) -> dict:
 
 
 def _requests_outfit(content: str) -> bool:
+    from services.occasion_style import detect_occasion
+
     text = content.lower()
     phrases = (
         "what should i wear", "what to wear", "wear", "outfit", "recommend",
         "suggest", "style me", "style my", "style this", "style the", "match this",
         "matches this", "pair my", "what goes with", "build an outfit", "look for",
-        "date", "party", "meeting", "wedding", "interview", "travel",
-        "casual", "office", "work", "college", "event",
+        "dress me", "dress for", "event",
     )
-    return any(phrase in text for phrase in phrases)
+    return any(phrase in text for phrase in phrases) or detect_occasion(content) is not None
+
+
+def _chat_occasion(content: str, history: list[dict[str, str]]) -> str | None:
+    """The occasion this message names, else the one the latest earlier user message named
+    ("make it more colourful" after "what to wear for Diwali" is still Diwali)."""
+    from services.occasion_style import detect_occasion
+
+    occasion = detect_occasion(content)
+    if occasion is None:
+        for turn in reversed(history):
+            if turn.get("role") == "user":
+                occasion = detect_occasion(str(turn.get("content", "")))
+                if occasion is not None:
+                    break
+    return occasion
+
+
+def _chat_weather(user: dict[str, Any]) -> tuple[float | None, str]:
+    """Live weather for the profile's city when a weather key is set; (None, "Unknown") otherwise."""
+    import os
+
+    city = (user.get("location") or "").strip()
+    if not city or not os.getenv("OPENWEATHER_API_KEY"):
+        return None, "Unknown"
+    from services.weather_cache import cached_weather
+
+    try:
+        weather = cached_weather(city)
+    except Exception:  # unknown city or API outage: style without live weather
+        return None, "Unknown"
+    return float(weather.temperature), str(weather.condition)
 
 
 def _recent_chat(user_id: str, session_id: str, limit: int = 16) -> list[dict[str, str]]:
@@ -174,15 +207,16 @@ def _recent_chat(user_id: str, session_id: str, limit: int = 16) -> list[dict[st
 
 
 def _choose_outfit(user_id: str, content: str, occasion: str, candidates: list[dict],
-                   history: list[dict[str, str]], shown: list[set[str]]) -> int:
+                   history: list[dict[str, str]], shown: list[set[str]],
+                   temperature: float | None = None, condition: str = "Unknown") -> int:
     """Pick the chat outfit with the fine-tuned AURA stylist; fall back to the chat model."""
     from services import stylist_selector
     from services.preference_service import get_preferences
 
     choice = stylist_selector.choose(candidates, {
         "occasion": occasion,
-        # Chat has no live weather; the stylist prompt treats a null temperature as unknown.
-        "weather": {"temperature_c": None, "condition": "Unknown"},
+        # Without a city or weather key the temperature is null, which the prompt treats as unknown.
+        "weather": {"temperature_c": temperature, "condition": condition},
         "preferences": get_preferences(user_id),
         **stylist_selector.load_user_context(user_id),
     })
@@ -235,12 +269,20 @@ def _offline_chat_reply(
     )
 
 
+# An outfit scoring below this for a wedding or festival is not dressy or traditional enough
+# to recommend; the chat then describes the classic look instead (occasion_score is 0-100).
+ETHNIC_OCCASION_FLOOR = 60.0
+
+
 def chat(user_id: str, content: str, session_id: str = "legacy") -> dict:
+    from services import occasion_style
+
     ensure_user(user_id)
+    user = get_user(user_id)
     items = [
         decode_json_fields(item)
         for item in rows(
-            "SELECT item_id,subcategory,color_name,category,style_tags,fabric,pattern,fit "
+            "SELECT item_id,subcategory,garment_group,color_name,category,style_tags,fabric,pattern,fit "
             "FROM clothing_items WHERE user_id=? AND available=1 LIMIT 40",
             (user_id,),
         )
@@ -250,26 +292,83 @@ def chat(user_id: str, content: str, session_id: str = "legacy") -> dict:
     outfit = None
     best = None
     occasion = None
+    look_text = ""
+    style_context: dict[str, Any] = {}
+    if wants_outfit:
+        occasion = _chat_occasion(content, history) or "casual"
+        who = occasion_style.dress_for(content, user.get("dressFor"))
+        temperature, condition = _chat_weather(user)
+        weather_text = occasion_style.weather_note(temperature, condition)
+        look = occasion_style.ideal_look(occasion, who)
+        style_context = {"dress_for": who, "weather": weather_text, "look": look,
+                         "ethnic": occasion in occasion_style.ETHNIC_OCCASIONS}
+        if look is not None:
+            look_text = occasion_style.describe_look(occasion, look, weather_text)
     if items and wants_outfit:
         text = content.lower()
-        occasion = next(
-            (value for value in ("smart casual", "date", "party", "meeting", "wedding", "interview", "travel", "college", "office", "work", "formal", "festival", "casual") if value in text),
-            "casual",
-        )
-        from services.recommendation_service import recommend
+        from services.recommendation_service import occasion_score, recommend
 
-        suggestions, _agent_trace = recommend(user_id, occasion, 25.0, "Unknown", 12, surface="chat")
-        if suggestions:
+        scoring_occasion = occasion_style.SCORING_OCCASION.get(occasion, occasion)
+        # For a wedding or festival, build the outfit around the Indian wear the user owns
+        # (the general ranker otherwise prefers a shirt and trousers to a kurta).
+        # For a meeting or interview, build it around a blazer or coat the user owns.
+        tailored = occasion in occasion_style.TAILORED_OCCASIONS
+        if style_context["ethnic"]:
+            focus = {item["item_id"] for item in items
+                     if occasion_style.is_ethnic(item) and occasion_style.suits_dress_for([item], who)}
+        elif tailored:
+            focus = {item["item_id"] for item in items if occasion_style.is_tailored_layer(item)}
+        else:
+            focus = set()
+        suggestions, _agent_trace = recommend(
+            user_id, scoring_occasion, 25.0 if temperature is None else temperature,
+            # A wider pool around Indian wear: the general ranker likes layered outfits for a
+            # wedding, and coat-free ones must be among the options.
+            condition, 24 if focus else 12, surface="chat", focus_item_ids=focus or None,
+        )
+        # Never offer a man a lehenga or a woman a sherwani (unless they dress as both).
+        fitting = [s for s in suggestions if occasion_style.suits_dress_for(s["items"], who)]
+        if style_context["ethnic"]:
+            # For a wedding or festival only offer outfits that are dressy or traditional enough.
+            fitting = [s for s in fitting if occasion_score(s["items"], scoring_occasion) >= ETHNIC_OCCASION_FLOOR]
+            def has_ethnic(outfit: dict) -> bool:
+                return any(occasion_style.is_ethnic(item) for item in outfit["items"])
+
+            def western_layer(outfit: dict) -> bool:
+                # A coat or jacket over a kurta reads wrong (a Nehru jacket is fine) unless it is cold.
+                return (temperature is None or temperature >= 15) and any(
+                    item.get("category") == "Outerwear" and not occasion_style.is_ethnic(item)
+                    for item in outfit["items"])
+
+            # Keep only Indian-wear outfits when there are any (the chooser must not trade the
+            # kurta for a shirt), drop western layers while others remain, best occasion fit first.
+            fitting = [s for s in fitting if has_ethnic(s)] or fitting
+            fitting = [s for s in fitting if not western_layer(s)] or fitting
+            fitting.sort(key=lambda s: -occasion_score(s["items"], scoring_occasion))
+        elif tailored and focus:
+            # Only offer outfits finished with the blazer or coat while there are any.
+            fitting = [s for s in fitting
+                       if any(occasion_style.is_tailored_layer(item) for item in s["items"])] or fitting
+            # Offer only the best-dressed: a shirt or blouse under the layer beats a sweater or
+            # tee, and a blazer beats a coat.
+            def polish(outfit: dict) -> tuple[bool, bool]:
+                return (occasion_style.has_shirt(outfit["items"]), occasion_style.has_blazer(outfit["items"]))
+
+            if fitting:
+                top = max(polish(s) for s in fitting)
+                fitting = [s for s in fitting if polish(s) == top]
+                fitting.sort(key=lambda s: -occasion_score(s["items"], scoring_occasion))
+        if fitting:
             requested_colors = {
                 item["color_name"].lower()
                 for item in items
                 if item["color_name"].lower() in text
             }
             candidates = [
-                suggestion for suggestion in suggestions
+                suggestion for suggestion in fitting
                 if requested_colors
                 and any(item["color_name"].lower() in requested_colors for item in suggestion["items"])
-            ] or suggestions
+            ] or fitting
             # Don't repeat an outfit already shown in this chat while fresh options remain.
             shown = _shown_outfits(user_id, session_id)
             candidates = [
@@ -277,7 +376,8 @@ def chat(user_id: str, content: str, session_id: str = "legacy") -> dict:
                 if set(map(str, candidate["item_ids"])) not in shown
             ] or candidates
             candidates = candidates[:5]
-            best = candidates[_choose_outfit(user_id, content, occasion, candidates, history, shown)]
+            best = candidates[_choose_outfit(user_id, content, occasion, candidates, history, shown,
+                                             temperature, condition)]
             from services.recommendation_service import discard_unshown
 
             # Chat shows one outfit: keep only that row, so slate metrics and the audit
@@ -287,6 +387,11 @@ def chat(user_id: str, content: str, session_id: str = "legacy") -> dict:
                 f"{item['color_name']} {item['subcategory']}" for item in best["items"]
             )
             reply = f"For {occasion}, wear your {selected}."
+            if style_context["ethnic"] and look_text and not any(
+                    occasion_style.is_ethnic(item) for item in best["items"]):
+                reply += f" {occasion_style.short_look(occasion, look)}"
+            elif weather_text:
+                reply += f" {weather_text}"
             outfit = {
                 "id": best["recommendation_id"],
                 "name": f"{occasion.title()} Outfit",
@@ -302,23 +407,56 @@ def chat(user_id: str, content: str, session_id: str = "legacy") -> dict:
                 "componentScores": best["component_scores"],
             }
         else:
-            reply = "I found your uploaded clothes, but need a dress or at least one top and one bottom to build a complete outfit."
+            if suggestions:
+                # Unshown rows must not count as shown (M6).
+                from services.recommendation_service import discard_unshown
+
+                discard_unshown(user_id, "", suggestions)
+            if look_text:
+                reply = (f"Nothing in your wardrobe suits {occasion} yet. {look_text} "
+                         "Upload pieces like these and I can style them for you.")
+            elif suggestions:
+                reply = "None of your uploaded outfits suit this request yet. Tell me more about the occasion."
+            else:
+                reply = "I found your uploaded clothes, but need a dress or at least one top and one bottom to build a complete outfit."
     elif not items and wants_outfit:
-        reply = "Upload a dress, or a top and bottom, so I can recommend outfits from clothes you actually own."
+        reply = (f"{look_text} Upload clothes like these and I can build outfits from what you own."
+                 if look_text else
+                 "Upload a dress, or a top and bottom, so I can recommend outfits from clothes you actually own.")
     else:
-        reply = _offline_chat_reply(content, get_user(user_id), items)
+        reply = _offline_chat_reply(content, user, items)
     from services.llm_stylist import stylist_reply
 
     reply = stylist_reply(
         message=content,
-        user=get_user(user_id),
+        user=user,
         wardrobe=items,
         recommendation=best,
         conversation_history=history,
         wants_outfit=wants_outfit,
         fallback=reply,
         occasion=occasion,
+        style_context=style_context,
     )
+    if best is not None:
+        # Keep the chat short: the model's first 3 sentences, without a second outfit.
+        reply = occasion_style.first_sentences(reply, 3) or reply
+    if best is not None and style_context.get("ethnic") and style_context.get("look"):
+        # Then at most one line of dress-code advice.
+        if not any(occasion_style.is_ethnic(item) for item in best["items"]):
+            # The owned outfit is the dressiest available, not the traditional choice: say so.
+            reply = f"{reply} {occasion_style.short_look(occasion, style_context['look'])}"
+        else:
+            tip = occasion_style.footwear_tip(best["items"], style_context["look"])
+            if tip:
+                reply = f"{reply} {tip}"
+    if best is not None and occasion in occasion_style.TAILORED_OCCASIONS and style_context.get("look"):
+        if not any(occasion_style.is_tailored_layer(item) for item in best["items"]):
+            reply = f"{reply} A blazer or tailored coat would make this sharper, if you can borrow one."
+        else:
+            tip = occasion_style.footwear_tip(best["items"], style_context["look"])
+            if tip:
+                reply = f"{reply} {tip}"
     if best is not None:
         from services.recommendation_service import record_explanations
 

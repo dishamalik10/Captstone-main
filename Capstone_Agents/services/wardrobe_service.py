@@ -10,7 +10,7 @@ from services.item_embeddings import pack_embedding
 from services.media_paths import media_name, media_path
 from services.media_access import signed_media_url
 from services.season_classifier import classify_seasons, season_label
-from services.vision_service import category_for_name
+from services.vision_service import category_for_name, garment_type_from_title
 
 
 JSON_COLUMNS = {"confidence", "seasons", "style_tags", "occasion_tags"}
@@ -31,6 +31,16 @@ def create_item(
     for review."""
     ensure_user(user_id)
     category_source = "user" if category and category != prediction["category"] else None
+    subcategory = prediction["product_type"]["label"]
+    garment_group = prediction["garment_group"]["label"]
+    # The classifier has no Indian-wear labels (a kurta comes out as "Dress"): a shop title
+    # that names one wins, unless the user chose a different category.
+    from_title = garment_type_from_title(source_title)
+    if from_title and (category is None or category == from_title[1]):
+        subcategory, garment_group = from_title[0], "Indian wear"
+        if category is None:
+            category = from_title[1]
+            category_source = None
     category = category or prediction["category"]
     item_id = f"cloth_{uuid.uuid4().hex[:12]}"
     created_at = utc_now()
@@ -51,8 +61,8 @@ def create_item(
                 item_id,
                 user_id,
                 category,
-                prediction["product_type"]["label"],
-                prediction["garment_group"]["label"],
+                subcategory,
+                garment_group,
                 prediction["color_group"]["label"],
                 media_name(image_path),
                 json.dumps(confidence),
@@ -211,3 +221,39 @@ def delete_item(user_id: str, item_id: str) -> Path:
             (user_id, item_id),
         )
     return media_path(record["image_path"])
+
+
+def retag_indian_wear_from_titles(user_id: str | None = None) -> list[dict[str, str]]:
+    """Fix items imported before shop titles named Indian wear (a kurta stored as "Dress").
+
+    Only items whose type is still the classifier's own label are changed, so a name the
+    user typed is never overwritten, and a category the user chose is kept. Returns what
+    changed: [{item_id, old, new}].
+    """
+    sql = ("SELECT item_id, subcategory, category, category_source, source_title, confidence "
+           "FROM clothing_items WHERE source_title IS NOT NULL AND source_title != ''")
+    params: tuple[Any, ...] = ()
+    if user_id is not None:
+        sql += " AND user_id=?"
+        params = (user_id,)
+    changed = []
+    with connection() as db:
+        for record in db.execute(sql, params).fetchall():
+            record = dict(record)
+            found = garment_type_from_title(record["source_title"])
+            if found is None or found[0] == record["subcategory"]:
+                continue
+            try:
+                predicted = json.loads(record["confidence"] or "{}").get("product_type", {}).get("label")
+            except (ValueError, AttributeError):
+                predicted = None
+            if predicted != record["subcategory"]:
+                continue  # the user renamed it
+            if record["category_source"] == "user" and record["category"] != found[1]:
+                continue  # the user chose a different category
+            db.execute(
+                "UPDATE clothing_items SET subcategory=?, garment_group=?, category=? WHERE item_id=?",
+                (found[0], "Indian wear", found[1], record["item_id"]),
+            )
+            changed.append({"item_id": record["item_id"], "old": record["subcategory"], "new": found[0]})
+    return changed

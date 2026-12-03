@@ -41,7 +41,40 @@ or a skirt; only add outerwear (like a jacket), shoes or accessories to it.
 - You have no live trend data. If asked what is trending, say so briefly, then share timeless colour \
 and styling advice that fits their wardrobe.
 - If the wardrobe is missing something needed for the occasion, say what is missing.
-{guidance}"""
+{style}{guidance}"""
+
+_DRESS_FOR_TEXT = {
+    "women": "{name} wears womenswear: suggest only women's clothes (for Indian occasions: lehenga, saree, "
+             "anarkali, sharara or salwar suit, never a sherwani).",
+    "men": "{name} wears menswear: suggest only men's clothes (for Indian occasions: kurta, sherwani, "
+           "bandhgala or Nehru jacket, never a lehenga, saree or dress).",
+}
+
+
+def _style_text(name: str, occasion: str | None, context: dict[str, Any] | None) -> str:
+    """Dress-for, weather and occasion rules for the system prompt ("" when there are none)."""
+    if not context:
+        return ""
+    lines = []
+    dress_for = _DRESS_FOR_TEXT.get(str(context.get("dress_for")))
+    if dress_for:
+        lines.append(dress_for.format(name=name))
+    if context.get("weather"):
+        lines.append(f"Today's weather: {context['weather']} Mention it when it changes the advice.")
+    lines.append("Keep it to 2 or 3 sentences: name the outfit once, give one reason, no recap.")
+    look = context.get("look")
+    if look and occasion and not look.get("both"):
+        lines.append(
+            f"Dress code for {occasion}: the classic look is {look['outfit']}; colours: {look['colours']}; "
+            f"shoes and finishing touches: {look['shoes']}; avoid {look['avoid']}. "
+            "Follow this dress code quietly; do not quote it."
+        )
+    elif look and occasion:
+        lines.append(f"Dress code for {occasion}: {look['outfit']}.")
+    if look and occasion:
+        if context.get("ethnic"):
+            lines.append(f"{occasion.title()} is an Indian occasion: traditional Indian wear is expected.")
+    return "\n" + "\n".join(f"- {line}" for line in lines) + "\n" if lines else ""
 
 
 def _piece(item: dict[str, Any]) -> str:
@@ -77,7 +110,8 @@ def stylist_reply(*, message: str, user: dict[str, Any], wardrobe: list[dict[str
                   recommendation: dict[str, Any] | None,
                   conversation_history: list[dict[str, str]], wants_outfit: bool,
                   fallback: str | None = None, occasion: str | None = None,
-                  trace: dict[str, Any] | None = None) -> str:
+                  trace: dict[str, Any] | None = None,
+                  style_context: dict[str, Any] | None = None) -> str:
     """Chat with the local model as a stylist that knows the user's wardrobe.
 
     Model failures (missing weights, busy) are raised so the API reports them. A reply that
@@ -85,6 +119,13 @@ def stylist_reply(*, message: str, user: dict[str, Any], wardrobe: list[dict[str
     the deterministic ``fallback`` is returned instead (4.5). ``trace``, when given, is
     filled in with what happened (for logs and scripts/evaluate_chat_grounding.py).
     """
+    trace = trace if trace is not None else {}
+    if (wants_outfit and recommendation is None and style_context and style_context.get("look")
+            and fallback and fallback.strip()):
+        # Nothing owned suits the occasion: the dress-code reply is exact, and a small model
+        # tends to fill the gap with unsuitable owned pieces (jeans for Diwali).
+        trace.update(attempts=0, first_invented=[], final_invented=[], source="dress_code")
+        return fallback[:1200]
     owned_ids = {str(item.get("item_id")) for item in wardrobe if item.get("item_id")}
     if recommendation is not None:
         selected_ids = {str(item_id) for item_id in recommendation.get("item_ids", [])}
@@ -102,7 +143,7 @@ def stylist_reply(*, message: str, user: dict[str, Any], wardrobe: list[dict[str
             f"your reply: {pieces}.\n"
             "Recommend it in your own voice (say \"I'd go with...\" or \"wear your...\"; never say the app "
             "picked it), name each piece, and explain why it works for the occasion: colours, contrast and "
-            "how dressy it feels. You can mention one other owned combination as an alternative.\n"
+            "how dressy it feels, in 2 or 3 sentences. Do not suggest a second outfit.\n"
             + ("This outfit is a dress: do not suggest adding any top, t-shirt, sweater or bottom to it; "
                "only a jacket, shoes or accessories.\n" if is_dress else "")
         )
@@ -121,6 +162,7 @@ def stylist_reply(*, message: str, user: dict[str, Any], wardrobe: list[dict[str
     ]
     system_prompt = SYSTEM_PROMPT.format(
         name=name, wardrobe=wardrobe_text, outfit=outfit_text, guidance=guidance_text,
+        style=_style_text(name, occasion, style_context),
     )
     if recommendation is not None and recommendation.get("items"):
         chosen = " + ".join(_piece(item) for item in recommendation["items"])
@@ -139,7 +181,6 @@ def stylist_reply(*, message: str, user: dict[str, Any], wardrobe: list[dict[str
             system_prompt=system_prompt, history=history, max_tokens=260, temperature=0.5,
         )
     response = _plain(response)
-    trace = trace if trace is not None else {}
     trace.update(attempts=1, first_invented=invented_garments(response, wardrobe), source="model")
     invented = trace["first_invented"]
     if response and invented:
