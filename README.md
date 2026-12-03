@@ -114,16 +114,16 @@ No OpenAI, Gemini, Claude or other LLM API keys are needed.
 
 #### Which settings for my Mac?
 
-> **Everyone cloning this repo, please read this.** `.env.example`, and the code's defaults, use the **8 GB tester** settings. Only the public host changes them.
+> **Everyone cloning this repo, please read this.** `.env.example`, and the code's defaults, use the **8 GB-safe** settings. Only the public host changes them.
 
 | Your Mac | Put in `Capstone_Agents/.env` | What you get |
 |---|---|---|
-| **8 GB** (teammates, testing) | `AURA_TRYON_ENABLED=0`<br>`AURA_PRELOAD_VISION=0`<br>(already in `.env.example`) | Everything works except virtual try-on. My Virtual Look says "Try-on is turned off on this server". The first wardrobe upload after a start takes a few seconds longer while the garment model loads. |
+| **8 GB, or developing without try-on** | `AURA_TRYON_ENABLED=0`<br>`AURA_PRELOAD_VISION=0`<br>(already in `.env.example`) | Everything works except virtual try-on. My Virtual Look says "Try-on is turned off on this server". The first wardrobe upload after a start takes a few seconds longer while the garment model loads. |
 | **16 GB** (the public host) | `AURA_TRYON_ENABLED=1`<br>`AURA_PRELOAD_VISION=1` | Every feature, including try-on. |
 
 - **Why try-on is off on 8 GB:** a render needs about 6 GB (try-on worker plus API). With macOS, a browser and the Expo simulator, an 8 GB Mac swaps heavily, and renders become very slow. The team decided a slow, poor result is worse than a clear "off".
-- **Testing try-on on an 8 GB Mac anyway:** download the try-on models (step 3), set `AURA_TRYON_ENABLED=1`, close other apps, and restart. Nobody has measured this on 8 GB yet, so please share what you see.
-- **Testers:** follow [`TESTING_8GB.md`](TESTING_8GB.md) (feature checks, memory under load, what to send back). `python -m scripts.machine_check` (in `Capstone_Agents/`) shows which profile your settings match and warns if they don't suit your RAM; add `--server` while the server runs to include its memory use.
+- **Tested on 8 GB?** No. The team has no 8 GB Mac (2026-12-03), so these defaults are safe by design but unmeasured. To try try-on on 8 GB: download the try-on models (step 3), set `AURA_TRYON_ENABLED=1`, close other apps, and restart.
+- **Testers:** testing happens on the hosted app, on phones; see [`TESTING.md`](TESTING.md). Nobody needs to run the backend to test. `python -m scripts.machine_check` (in `Capstone_Agents/`) shows which profile your settings match and warns if they don't suit your RAM; add `--server` while the server runs to include its memory use.
 - **Releasing** (APK and web app): see [`RELEASE.md`](RELEASE.md).
 - If the try-on models are installed but try-on is off, the server prints a warning at startup saying so.
 

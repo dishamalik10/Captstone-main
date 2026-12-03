@@ -9,7 +9,7 @@ Audit revision 2 (commit `d07801c`), updated with the decisions from the 2026-11
 | Audience | Open sign-up for anyone, sized for 50–100 users with a few active at once | Q1, Q1b, Q1c |
 | Product stance | An ongoing product, with demo-breaking items fixed first | Q2 |
 | Backend host | **The project owner's 16 GB Apple Silicon Mac** (corrected 2026-11-27; earlier recorded as 8 GB) | Q1a, Q3 |
-| Development and testing | **8 GB Macs must run the app.** Code defaults and `.env.example` are 8 GB-safe: try-on off, CNN loaded on first use. The host turns both on in its `.env` (decision log: "Machine profiles") | — |
+| Development and testing | Testers use the **hosted app on their phones** (`TESTING.md`). Code defaults and `.env.example` stay 8 GB-safe (try-on off, CNN loaded on first use), but no 8 GB Mac is available to test them. The host turns both on in its `.env` (decision log: "Machine profiles", "Testing without 8 GB machines") | — |
 | Portability | Keep the backend movable to an Oracle Cloud Always-Free ARM VM (or a 16 GB CPU VM), with try-on turned off there. No move planned yet | Q14 |
 | Domain | **`aurastylist.in`**, registered at GoDaddy, DNS on Cloudflare (nameservers changed at GoDaddy). `app.` serves the web app, `api.` the API; the bare domain and `www` redirect to `app.` (decided 2026-12-03) | Q7, Q21 |
 | Public URL | A Cloudflare **named** tunnel on the domain: `api.aurastylist.in` (HTTPS). Uvicorn listens on `127.0.0.1` only | Q7 |
@@ -125,7 +125,7 @@ Not yet verified: any of the new screens on a real phone or browser; render-time
   - `app.json` has `android.package: com.aurastylist.app`.
   - `eas.json` has `preview` and `production` APK profiles with `EXPO_PUBLIC_API_URL` (placeholder domain) and `appVersionSource: remote`, per the Expo docs.
   - `RELEASE.md` has the owner's steps, the install notes and the iPhone "Add to Home Screen" instructions.
-- **For 8 GB testers:** `TESTING_8GB.md` and `scripts/machine_check.py`.
+- **For testers:** `TESTING.md` (replaced `TESTING_8GB.md` on 2026-12-03) and `scripts/machine_check.py`.
 - **Found before release: "Forgot password" said a reset link was sent, but nothing was ever sent** (there is no email backend). The screen now says AURA can't send reset emails yet and links to support. The operator resets the password with `scripts/reset_password.py`, which sets a one-time random password and ends all of that user's sessions; it is tested in `tests/test_privacy.py`. Real email reset and an in-app "change password" are not built; that is an owner decision (it needs an email provider).
 
 Deviations from §4.11:
@@ -279,6 +279,15 @@ Not yet verified for 4.11:
 
 ## Decision log (2026-11-27)
 
+### Testing without 8 GB machines (decided 2026-12-03)
+
+The team now has only 16 GB laptops. The owner's 16 GB MacBook is the public host, and it runs every feature fine.
+
+- **Testing:** 2–3 testers use the **hosted app** on their own phones, in one joint 30-minute session, while the owner watches memory on the host (`TESTING.md`). Nobody installs the backend. This tests what users get: the tunnel, HTTPS, CSP, several users at once, real phones, and fresh accounts. A local run on the owner's Mac covers none of those.
+- **Before the domain:** the API runs on a temporary `trycloudflare.com` tunnel and the web app on Cloudflare Pages' `pages.dev` address, with `AURA_ALLOWED_ORIGINS` set to it. The APK is tested only after `api.aurastylist.in` is live, because the API address is built into it. Then comes a 10-minute recheck (`TESTING.md` A3).
+- **Option A stays as the code default.** It needs no code change, and keeps a smaller machine safe: a grader's laptop, or the Oracle VM in the portability plan. Option B gains nothing when nobody runs the backend except the host. The docs now say 8 GB is **safe by design but untested**; the step 3.2 budget is unmeasured on 8 GB.
+- **Retired:** `TESTING_8GB.md` (it remains in git history). Its memory checks moved to the host checklist in `TESTING.md` A2.
+
 ### Domain: `aurastylist.in` (decided 2026-12-03)
 
 The owner is buying `aurastylist.in` from GoDaddy, and the whole app is deployed on it:
@@ -306,7 +315,7 @@ The owner is buying `aurastylist.in` from GoDaddy, and the whole app is deployed
   2. In `Capstone_Agents/.env.example`, set both to `1` and reword the "MACHINE PROFILE" block to tell 8 GB testers to set `AURA_TRYON_ENABLED=0` if their Mac struggles.
   3. In `README.md` "Which settings for my Mac?", swap which row is the default.
   4. The host's `.env` needs no change. The app message and startup warning still apply. No other code depends on the defaults.
-- **Revisit when:** a teammate measures try-on on an 8 GB Mac (`/health` → `resources`), or testers report that "off" gets in their way.
+- **Revisit when:** someone measures try-on on an 8 GB Mac (`/health` → `resources`). Since 2026-12-03 nobody on the team can (see "Testing without 8 GB machines").
 
 | Q | Question | Decision |
 |---|---|---|
