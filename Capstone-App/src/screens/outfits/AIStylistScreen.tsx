@@ -410,7 +410,7 @@ function WeatherLocationBar({
               autoCapitalize="words"
               autoCorrect={false}
               accessibilityLabel="City for live weather"
-              className="flex-1 text-text-primary font-body text-base"
+              className="flex-1 min-w-0 text-text-primary font-body text-base"
             />
           </View>
           <Button label="Use" onPress={submit} disabled={!draft.trim()} />

@@ -36,7 +36,9 @@ export const BottomSheet = forwardRef<GorhomBottomSheet, BottomSheetProps>(
         enablePanDownToClose
         onClose={onClose}
         backdropComponent={renderBackdrop}
-        style={width > sheetWidth ? { marginHorizontal: (width - sheetWidth) / 2 } : undefined}
+        // An explicit width: on web the sheet otherwise sizes to its content, so a field that
+        // is allowed to shrink (min-w-0) collapses the whole sheet to a narrow strip.
+        style={{ width: sheetWidth, marginLeft: (width - sheetWidth) / 2 }}
         backgroundStyle={{
           backgroundColor: palette.surface,
           borderTopLeftRadius: 20,

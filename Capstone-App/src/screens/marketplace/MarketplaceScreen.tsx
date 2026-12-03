@@ -54,7 +54,7 @@ export function MarketplaceScreen() {
               placeholder="Search pieces, brands"
               placeholderTextColor={palette.textTertiary}
               selectionColor={palette.accent}
-              className="flex-1 h-full px-2 text-text-primary font-body text-base"
+              className="flex-1 min-w-0 h-full px-2 text-text-primary font-body text-base"
             />
           </View>
           <Button label="Sell" icon="add" onPress={() => navigation.navigate('SellItem')} />

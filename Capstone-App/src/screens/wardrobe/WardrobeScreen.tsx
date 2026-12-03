@@ -242,7 +242,7 @@ export function WardrobeScreen() {
               placeholder="Search name, colour, brand"
               placeholderTextColor={palette.textTertiary}
               selectionColor={palette.accent}
-              className="flex-1 h-full px-2 text-text-primary font-body text-base"
+              className="flex-1 min-w-0 h-full px-2 text-text-primary font-body text-base"
             />
             {!!search && (
               <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} hitSlop={10}>
@@ -373,7 +373,9 @@ export function WardrobeScreen() {
             </View>
             <Text className="text-text-primary font-body-medium text-sm mb-2">Or paste a shopping link</Text>
             <View className="flex-row items-center gap-2 mb-1">
-              <View className="flex-1 flex-row items-center gap-2 px-3 h-12 rounded-sm border border-border bg-surface">
+              {/* min-w-0: on web an <input> will not shrink below ~20 characters inside a flex row, so
+                  without it the text runs out of this box and under the Import button. */}
+              <View className="flex-1 min-w-0 overflow-hidden flex-row items-center gap-2 px-3 h-12 rounded-sm border border-border bg-surface">
                 <Ionicons name="link-outline" size={17} color={palette.textTertiary} />
                 <TextInput
                   value={linkUrl}
@@ -387,7 +389,7 @@ export function WardrobeScreen() {
                   keyboardType="url"
                   returnKeyType="go"
                   accessibilityLabel="Shopping link to import"
-                  className="flex-1 h-full text-text-primary font-body text-base"
+                  className="flex-1 min-w-0 h-full text-text-primary font-body text-base"
                 />
               </View>
               <Button label="Import" onPress={() => void importLink()} disabled={!linkUrl.trim()} />
