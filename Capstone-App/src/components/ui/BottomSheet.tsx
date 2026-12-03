@@ -19,7 +19,11 @@ export const BottomSheet = forwardRef<GorhomBottomSheet, BottomSheetProps>(
     const insets = useSafeAreaInsets();
     const { width } = useWindowDimensions();
     const snapPoints = useMemo(() => customSnapPoints ?? ['55%', '88%'], [customSnapPoints]);
-    const sheetWidth = Math.min(width, layout.reading);
+    // The sheet is laid out inside ScreenWrapper, which is capped at layout.app and centred,
+    // so it is centred within that frame: centring on the window pushed it past the frame's
+    // right edge on wide browser windows.
+    const frameWidth = Math.min(width, layout.app);
+    const sheetWidth = Math.min(frameWidth, layout.reading);
 
     const renderBackdrop = useCallback(
       (props: BottomSheetBackdropProps) => (
@@ -38,7 +42,7 @@ export const BottomSheet = forwardRef<GorhomBottomSheet, BottomSheetProps>(
         backdropComponent={renderBackdrop}
         // An explicit width: on web the sheet otherwise sizes to its content, so a field that
         // is allowed to shrink (min-w-0) collapses the whole sheet to a narrow strip.
-        style={{ width: sheetWidth, marginLeft: (width - sheetWidth) / 2 }}
+        style={{ width: sheetWidth, marginLeft: (frameWidth - sheetWidth) / 2 }}
         backgroundStyle={{
           backgroundColor: palette.surface,
           borderTopLeftRadius: 20,
