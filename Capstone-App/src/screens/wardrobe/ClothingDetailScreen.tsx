@@ -171,7 +171,7 @@ export function ClothingDetailScreen() {
               <Button
                 variant="ghost"
                 icon="cut-outline"
-                label={removingModel ? 'Removing model…' : 'Remove model, keep only the garment'}
+                label={removingModel ? 'Removing background…' : 'Remove background, keep only the garment'}
                 loading={removingModel}
                 onPress={() => void removeModel()}
               />

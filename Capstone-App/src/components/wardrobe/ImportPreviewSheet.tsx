@@ -14,29 +14,36 @@ const CATEGORY_OPTIONS = CLOTHING_CATEGORIES.filter(
   (option): option is { key: ClothingCategory; label: string } => option.key !== 'all',
 );
 
+/** Degrees clockwise to turn the chosen photo when it is saved. */
+export type Rotation = 0 | 90 | 180 | 270;
+
 interface ImportPreviewSheetProps {
   preview: ImportPreview | null;
   saving: boolean;
-  onConfirm: (choice: 'cutout' | 'original', category: ClothingCategory, index: number, sizeLabel: string) => void;
+  onConfirm: (choice: 'cutout' | 'original', category: ClothingCategory, index: number, sizeLabel: string, rotate: Rotation) => void;
   onCancel: () => void;
 }
 
 /**
  * Confirm a new wardrobe item (ENGINEERING_PLAN 4.2b): the garment cut out of a photo of
- * someone wearing it, in the category the user confirms. Three choices: "Looks right",
- * "Pick a different piece" (the next cut-out, or another category) and "Use the original photo".
+ * someone wearing it, or with the background removed from a flat lay, in the category the
+ * user confirms. Three choices: "Looks right", "Pick a different piece" (the next cut-out,
+ * or another category) and "Use the original photo". "Rotate" turns a photo that is still
+ * sideways; the server turns the saved photo the same way.
  */
 export function ImportPreviewSheet({ preview, saving, onConfirm, onCancel }: ImportPreviewSheetProps) {
   const palette = useThemeColors();
   const [category, setCategory] = useState<ClothingCategory>('tops');
   const [index, setIndex] = useState(0);
   const [size, setSize] = useState('');
+  const [rotate, setRotate] = useState<Rotation>(0);
 
   useEffect(() => {
     if (preview) {
       setCategory(preview.suggestedCategory ?? 'tops');
       setIndex(0);
       setSize(preview.suggestedSize ?? '');
+      setRotate(0);
     }
   }, [preview]);
 
@@ -46,7 +53,9 @@ export function ImportPreviewSheet({ preview, saving, onConfirm, onCancel }: Imp
   const imageUrl = candidate?.imageUrl ?? preview.originalUrl;
 
   const message = !preview.personFound
-    ? 'Choose what this is, then add it.'
+    ? candidate
+      ? 'We removed the background. Is this the piece you want?'
+      : 'Choose what this is, then add it.'
     : candidate
       ? `We kept only the ${CATEGORY_OPTIONS.find((o) => o.key === category)?.label.toLowerCase() ?? 'garment'} from the photo. Is this the piece you want?`
       : 'We couldn’t find this kind of piece in the photo. Choose another category, or use the original photo.';
@@ -63,10 +72,22 @@ export function ImportPreviewSheet({ preview, saving, onConfirm, onCancel }: Imp
           <AppImage
             source={{ uri: imageUrl }}
             className="w-full rounded-md bg-surface-raised"
-            style={{ aspectRatio: 3 / 4 }}
             contentFit="contain"
+            // A quarter turn is scaled to 3/4 so the turned photo still fits the 3:4 frame.
+            style={{ aspectRatio: 3 / 4, transform: [{ rotate: `${rotate}deg` }, { scale: rotate % 180 ? 0.75 : 1 }] }}
             accessibilityLabel={candidate ? `Cut-out: ${candidate.label}` : 'Original photo'}
           />
+          <View className="flex-row justify-end mt-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="refresh"
+              label="Rotate"
+              accessibilityLabel="Rotate the photo a quarter turn clockwise"
+              disabled={saving}
+              onPress={() => setRotate(((rotate + 90) % 360) as Rotation)}
+            />
+          </View>
           <Text className="text-text-primary font-body-medium text-sm mt-4 mb-2">What is it?</Text>
           <View className="flex-row flex-wrap">
             {CATEGORY_OPTIONS.map((option) => (
@@ -92,18 +113,18 @@ export function ImportPreviewSheet({ preview, saving, onConfirm, onCancel }: Imp
           <View className="gap-3 mt-3">
             {candidate ? (
               <>
-                <Button label="Looks right" loading={saving} disabled={saving} onPress={() => onConfirm('cutout', category, candidate.index, size)} />
+                <Button label="Looks right" loading={saving} disabled={saving} onPress={() => onConfirm('cutout', category, candidate.index, size, rotate)} />
                 {found.length > 1 && (
                   <Button variant="secondary" label="Pick a different piece" disabled={saving} onPress={() => setIndex((index + 1) % found.length)} />
                 )}
-                <Button variant="secondary" label="Use the original photo" disabled={saving} onPress={() => onConfirm('original', category, 0, size)} />
+                <Button variant="secondary" label="Use the original photo" disabled={saving} onPress={() => onConfirm('original', category, 0, size, rotate)} />
               </>
             ) : (
               <Button
                 label={preview.personFound ? 'Use the original photo' : 'Add to wardrobe'}
                 loading={saving}
                 disabled={saving}
-                onPress={() => onConfirm('original', category, 0, size)}
+                onPress={() => onConfirm('original', category, 0, size, rotate)}
               />
             )}
             <Button variant="ghost" label="Cancel" disabled={saving} onPress={onCancel} />

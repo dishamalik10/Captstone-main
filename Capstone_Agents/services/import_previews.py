@@ -1,8 +1,10 @@
 """Preview -> confirm for new wardrobe items (ENGINEERING_PLAN 4.2b).
 
 A preview holds the photo (from a shop link or an upload) and, when someone is wearing
-the garment, SegFormer cut-outs for every category. The app shows the suggested
-category's cut-out with three choices: "Looks right", "Pick a different piece" (another
+the garment, SegFormer cut-outs for every category. An uploaded photo with no person in
+it (a flat lay, a hanger) gets one background-removed cut-out, turned upright, offered
+under every category as "Garment" (ISNet does not know the garment's type). The app
+shows the suggested category's cut-out with three choices: "Looks right", "Pick a different piece" (another
 category or candidate) and "Use the original photo". Confirming creates the item.
 Unconfirmed previews and their files are deleted after one hour.
 
@@ -66,29 +68,41 @@ def create(
     source_url: str | None = None,
     source_title: str | None = None,
     suggested_size: str | None = None,
+    confidence: Callable[[Image.Image], float] | None = None,
 ) -> dict[str, Any]:
     """Segment ``photo`` (unless it is known to have no person in it) and store a preview.
     ``classify`` returns the CNN's category for a photo file (used when the shop page
-    gave no category hint)."""
+    gave no category hint). ``confidence`` (the CNN's product-type confidence) turns on
+    flat-lay cut-outs for photos with no person; uploads pass it, shop links don't."""
     cleanup_expired()
     preview_id = uuid.uuid4().hex[:16]
     photo = photo.convert("RGB")
-    files: dict[str, Any] = {"original": _save(photo, f"{PREFIX}{preview_id}_original.jpg"), "candidates": {}}
-    person_found = False
+    candidates: dict[str, list[tuple[str, Image.Image]]] = {}
+    person_found = flat_lay_cut = False
     if person_free is not True:
         labels = garment_cutout.segment(photo)
         person_found = labels is not None and bool(garment_cutout.person_present(photo, labels))
         if person_found:
             for category in garment_cutout.CATEGORIES:
-                found = garment_cutout.candidates(photo, labels, category)
-                files["candidates"][category] = [
-                    {"label": c.label, "file": _save(c.image, f"{PREFIX}{preview_id}_{category.lower()}_{i}.jpg")}
-                    for i, c in enumerate(found)
-                ]
+                candidates[category] = [(c.label, c.image) for c in garment_cutout.candidates(photo, labels, category)]
+        elif labels is not None and confidence is not None:
+            _, photo, cut = garment_cutout.flat_lay(photo, labels, confidence)
+            if cut is not None:
+                candidates = {category: [("Garment", cut)] for category in garment_cutout.CATEGORIES}
+                flat_lay_cut = True
+    files: dict[str, Any] = {"original": _save(photo, f"{PREFIX}{preview_id}_original.jpg"), "candidates": {}}
+    for category, found in candidates.items():
+        files["candidates"][category] = [
+            {"label": label, "file": _save(image, f"{PREFIX}{preview_id}_{category.lower()}_{i}.jpg")}
+            for i, (label, image) in enumerate(found)
+        ]
     suggested = garment_cutout.infer_category(*hints)
     if suggested is None:
         try:
-            suggested = classify(settings.upload_dir / files["original"])
+            # A flat lay's background misleads the CNN (a tee on a floral sheet read as a
+            # dress), so its suggestion comes from the cut-out.
+            shown = files["candidates"]["Top"][0]["file"] if flat_lay_cut else files["original"]
+            suggested = classify(settings.upload_dir / shown)
         except Exception:  # a suggestion is optional; the user picks the category anyway
             suggested = None
     with connection() as db:
@@ -127,9 +141,11 @@ def get(user_id: str, preview_id: str) -> dict[str, Any]:
     }
 
 
-def take(user_id: str, preview_id: str, choice: str, category: str, index: int = 0) -> tuple[Path, dict[str, Any]]:
-    """Move the chosen photo out of the preview into a permanent upload file and delete
-    the rest. Returns (photo path, {source_url, source_title})."""
+def take(user_id: str, preview_id: str, choice: str, category: str, index: int = 0,
+         rotate: int = 0) -> tuple[Path, dict[str, Any]]:
+    """Move the chosen photo out of the preview into a permanent upload file, turned
+    ``rotate`` degrees clockwise, and delete the rest. Returns (photo path,
+    {source_url, source_title})."""
     record = _record(user_id, preview_id)
     files = json.loads(record["files_json"])
     if choice == "cutout":
@@ -141,6 +157,10 @@ def take(user_id: str, preview_id: str, choice: str, category: str, index: int =
         chosen, target = files["original"], f"{uuid.uuid4().hex}.jpg"
     path = settings.upload_dir / target
     (settings.upload_dir / chosen).rename(path)
+    if rotate % 360:
+        with Image.open(path) as image:
+            turned = garment_cutout.rotate(image.convert("RGB"), (360 - rotate) % 360)
+        _save(turned, path.name)
     discard(user_id, preview_id)
     return path, {"source_url": record["source_url"], "source_title": record["source_title"]}
 

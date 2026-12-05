@@ -5,33 +5,54 @@ SegFormer-B2 Clothes labels each pixel (upper clothes, skirt, pants, dress, shoe
 sweater with jeans gives just the sweater for "Top" and just the jeans for "Bottom".
 The cut-out is the kept pixels, cropped and centred on white.
 
-Photos without a person (flat lays, hangers) are not segmented. The person check uses
-the MediaPipe segmenter already installed for My Virtual Look (cheap at 256x256), or
-SegFormer's own face/arm/leg labels when MediaPipe isn't installed.
+Photos without a person (flat lays, hangers) are cut out with ISNet instead, which keeps
+"the main object" whatever its type: SegFormer was trained on worn clothes and labels a
+flat-lay tee as a dress with holes in it. ISNet runs in a short-lived child process (it
+keeps ~2 GB after use). Its cut-out is dropped when it is unsure or disagrees with
+SegFormer about how much of the photo is garment: that is how close-ups fail, where the
+garment fills the frame and there is no background to remove. A sideways flat lay is
+turned upright when the CNN is clearly more confident that way (``upright``).
+
+The person check uses SegFormer's hair/face/arm/leg labels (or the MediaPipe segmenter
+when SegFormer isn't installed).
 
 (The earlier MediaPipe cut-out kept every "clothes" pixel, i.e. the whole outfit. It is
 removed, not kept as a second path.)
 """
 from __future__ import annotations
 
+import io
 import logging
 import re
 from dataclasses import dataclass
+from typing import Callable
 
 import numpy as np
 from PIL import Image, ImageFilter
 
 from services import body_analysis
 from services.body_analysis import BODY_SKIN, FACE_SKIN, HAIR
-from services.garment_segmenter import LABEL, PERSON_LABELS, segmenter
+from services.garment_segmenter import LABEL, PERSON_LABELS, run_in_child, segmenter
 
 LOGGER = logging.getLogger(__name__)
 
-MIN_PERSON_FRACTION = 0.02   # this much skin/hair in the frame means a person is present
+# This much skin/hair in the frame means a person is present. Measured: a full-length
+# photo (face, hands in pockets) 0.86%, flat lays and close-ups of clothes <= 0.02%.
+MIN_PERSON_FRACTION = 0.003
 MIN_GARMENT_FRACTION = 0.02  # candidates smaller than this are dropped
 PADDING = 0.08
 WHITE = (255, 255, 255)
 CATEGORIES = ("Top", "Bottom", "Dress", "Outerwear", "Footwear", "Accessory")
+# A flat-lay cut-out is dropped when ISNet is unsure (alpha between 0.1 and 0.9) on more
+# than this share of the photo, or when its garment area and SegFormer's differ by more
+# than this share. Measured on 7 real photos: good cut-outs <= 0.10 unsure and <= 0.07
+# apart; ruined close-ups 0.44-0.47 unsure or 0.4-0.85 apart.
+FLAT_LAY_MAX_UNSURE = 0.2
+FLAT_LAY_MAX_DISAGREEMENT = 0.15
+ISNET_TIMEOUT_SECONDS = 60
+# The CNN's best rotation must beat the photo as it is by this much confidence.
+UPRIGHT_MARGIN = 0.2
+ROTATIONS = {90: Image.Transpose.ROTATE_90, 180: Image.Transpose.ROTATE_180, 270: Image.Transpose.ROTATE_270}
 
 
 @dataclass
@@ -129,13 +150,78 @@ def segment(image: Image.Image) -> np.ndarray | None:
         return None
 
 
-def cutout_garment(image: Image.Image, category: str | None = None) -> Image.Image | None:
-    """The best cut-out of ``category`` when a person is wearing it, else None (use the
-    photo as it is). Without a category the largest top, bottom or dress is used."""
+def _isnet_child(png: bytes, send) -> None:
+    try:
+        send.send((True, body_analysis.garment_cutter.alpha(Image.open(io.BytesIO(png)))))
+    except Exception as exc:  # reported to the parent, which logs it
+        send.send((False, f"{type(exc).__name__}: {exc}"))
+    finally:
+        send.close()
+
+
+def isnet_alpha(image: Image.Image) -> np.ndarray:
+    """ISNet's foreground map (1024x1024, 0..1), computed in a short-lived child process."""
+    buffer = io.BytesIO()
+    image.convert("RGB").save(buffer, format="PNG")
+    return run_in_child(_isnet_child, (buffer.getvalue(),), "Background removal", ISNET_TIMEOUT_SECONDS)
+
+
+def flat_lay_cutout(image: Image.Image, labels: np.ndarray) -> Image.Image | None:
+    """The garment of a photo with no person in it, cropped and centred on white, or None
+    when ISNet isn't installed, fails, or its result doesn't look like one garment."""
+    if not body_analysis.garment_cutter.available():
+        return None
+    image = image.convert("RGB")
+    try:
+        alpha = isnet_alpha(image)
+    except Exception:
+        LOGGER.exception("Background removal failed; keeping the original photo")
+        return None
+    garment = float((alpha > 0.5).mean())
+    unsure = float(((alpha > 0.1) & (alpha < 0.9)).mean())
+    segformer = float((labels != LABEL["Background"]).mean())
+    if garment < MIN_GARMENT_FRACTION or unsure > FLAT_LAY_MAX_UNSURE \
+            or abs(garment - segformer) > FLAT_LAY_MAX_DISAGREEMENT:
+        return None
+    return _render(image, alpha > 0.5)
+
+
+def rotate(image: Image.Image, degrees: int) -> Image.Image:
+    """``image`` turned ``degrees`` (0/90/180/270) anticlockwise, losslessly."""
+    return image.transpose(ROTATIONS[degrees]) if degrees in ROTATIONS else image
+
+
+def upright(image: Image.Image, confidence: Callable[[Image.Image], float]) -> int:
+    """How far (0, 90 or 270 degrees anticlockwise) to turn a flat-lay photo so the CNN
+    sees it upright. ``confidence`` is the CNN's top product-type confidence. A turn is
+    taken only when it beats the photo as it is by UPRIGHT_MARGIN, so upright photos stay
+    as they are. Measured: a sideways tee went from "Jumpsuit" 0.26 to "T-shirt" 0.97."""
+    scores = {degrees: confidence(rotate(image, degrees)) for degrees in (0, 90, 270)}
+    best = max(scores, key=scores.get)
+    return best if scores[best] - scores[0] >= UPRIGHT_MARGIN else 0
+
+
+def flat_lay(image: Image.Image, labels: np.ndarray,
+             confidence: Callable[[Image.Image], float] | None = None) -> tuple[int, Image.Image, Image.Image | None]:
+    """For a photo with no person in it: (degrees turned, the photo, its cut-out or None),
+    both turned upright when ``confidence`` is given."""
+    image = image.convert("RGB")
+    cut = flat_lay_cutout(image, labels)
+    degrees = upright(cut if cut is not None else image, confidence) if confidence else 0
+    return degrees, rotate(image, degrees), (rotate(cut, degrees) if cut is not None else None)
+
+
+def cutout_garment(image: Image.Image, category: str | None = None,
+                   confidence: Callable[[Image.Image], float] | None = None) -> Image.Image | None:
+    """The best cut-out of ``category`` when a person is wearing it; for a photo with no
+    person, the flat-lay cut-out (turned upright when ``confidence`` is given). None means
+    use the photo as it is. Without a category the largest top, bottom or dress is used."""
     image = image.convert("RGB")
     labels = segment(image)
-    if labels is None or not person_present(image, labels):
+    if labels is None:
         return None
+    if not person_present(image, labels):
+        return flat_lay(image, labels, confidence)[2]
     if category:
         found = candidates(image, labels, category)
     else:

@@ -17,7 +17,7 @@ import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { useWardrobeStore } from '@/store/wardrobeStore';
 import { useAuthStore } from '@/store/authStore';
 import { wardrobeService, type ImportPreview } from '@/services';
-import { ImportPreviewSheet } from '@/components/wardrobe/ImportPreviewSheet';
+import { ImportPreviewSheet, type Rotation } from '@/components/wardrobe/ImportPreviewSheet';
 import { apiErrorMessage } from '@/services/api';
 import { useWardrobeItems } from '@/hooks';
 import { useToastStore } from '@/components/ui/Toast';
@@ -112,11 +112,11 @@ export function WardrobeScreen() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [confirming, setConfirming] = useState(false);
 
-  const confirmPreview = async (choice: 'cutout' | 'original', category: ClothingCategory, index: number, sizeLabel = '') => {
+  const confirmPreview = async (choice: 'cutout' | 'original', category: ClothingCategory, index: number, sizeLabel = '', rotate: Rotation = 0) => {
     if (!preview) return;
     try {
       setConfirming(true);
-      const item = await wardrobeService.confirmImport(preview.id, choice, category, index, sizeLabel);
+      const item = await wardrobeService.confirmImport(preview.id, choice, category, index, sizeLabel, rotate);
       setPreview(null);
       reviewUploaded(item);
     } catch (error) {
@@ -365,7 +365,7 @@ export function WardrobeScreen() {
         ) : (
           <>
             <Text className="text-text-secondary font-body text-sm mb-4">
-              Photograph one piece on a plain background for the best result.
+              Photograph the whole piece laid flat or on a hanger, with some space around it.
             </Text>
             <View className="flex-row gap-3 mb-5">
               <UploadOption icon="camera-outline" label="Take photo" onPress={() => pickImage(true)} />
@@ -413,7 +413,7 @@ export function WardrobeScreen() {
           </>
         )}
       </AppBottomSheet>
-      <ImportPreviewSheet preview={preview} saving={confirming} onConfirm={(c, cat, i, s) => void confirmPreview(c, cat, i, s)} onCancel={cancelPreview} />
+      <ImportPreviewSheet preview={preview} saving={confirming} onConfirm={(c, cat, i, s, r) => void confirmPreview(c, cat, i, s, r)} onCancel={cancelPreview} />
     </ScreenWrapper>
   );
 }

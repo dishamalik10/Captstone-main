@@ -66,10 +66,37 @@ def _segment_here(model: str, png: bytes) -> np.ndarray:
     return upsampled.argmax(axis=0).astype(np.uint8)
 
 
-class Segmenter:
-    def __init__(self) -> None:
-        self._one_at_a_time = threading.Lock()  # at most one child (~1 GB) alive
+_one_child_at_a_time = threading.Lock()  # at most one heavy child (~0.5-2.7 GB) alive
 
+
+def run_in_child(target, args: tuple, what: str, timeout: float = TIMEOUT_SECONDS):
+    """Run ``target(*args, send)`` in a short-lived spawned process and return what it
+    sends as ``(True, result)``. Raises RuntimeError if it fails, dies or takes longer
+    than ``timeout``. Also used for ISNet (garment_cutout.isnet_alpha)."""
+    context = multiprocessing.get_context("spawn")
+    with _one_child_at_a_time:
+        receive, send = context.Pipe(duplex=False)
+        child = context.Process(target=target, args=(*args, send), daemon=True)
+        child.start()
+        send.close()  # only the child writes; EOF is seen if it dies
+        try:
+            if not receive.poll(timeout):
+                raise RuntimeError(f"{what} took longer than {timeout} s")
+            ok, result = receive.recv()
+        except EOFError as exc:
+            raise RuntimeError(f"{what} process exited unexpectedly") from exc
+        finally:
+            receive.close()
+            child.join(5)
+            if child.is_alive():
+                child.kill()
+                child.join()
+    if not ok:
+        raise RuntimeError(f"{what} failed: {result}")
+    return result
+
+
+class Segmenter:
     def available(self) -> bool:
         return settings.garment_segmentation and model_path().is_file()
 
@@ -78,27 +105,7 @@ class Segmenter:
         Raises RuntimeError if the child fails or takes longer than TIMEOUT_SECONDS."""
         buffer = io.BytesIO()
         image.convert("RGB").save(buffer, format="PNG")
-        context = multiprocessing.get_context("spawn")
-        with self._one_at_a_time:
-            receive, send = context.Pipe(duplex=False)
-            child = context.Process(target=_child, args=(str(model_path()), buffer.getvalue(), send), daemon=True)
-            child.start()
-            send.close()  # only the child writes; EOF is seen if it dies
-            try:
-                if not receive.poll(TIMEOUT_SECONDS):
-                    raise RuntimeError(f"Garment segmentation took longer than {TIMEOUT_SECONDS} s")
-                ok, result = receive.recv()
-            except EOFError as exc:
-                raise RuntimeError("Garment segmentation process exited unexpectedly") from exc
-            finally:
-                receive.close()
-                child.join(5)
-                if child.is_alive():
-                    child.kill()
-                    child.join()
-        if not ok:
-            raise RuntimeError(f"Garment segmentation failed: {result}")
-        return result
+        return run_in_child(_child, (str(model_path()), buffer.getvalue()), "Garment segmentation")
 
 
 def _child(model: str, png: bytes, send) -> None:

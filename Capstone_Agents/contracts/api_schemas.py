@@ -154,6 +154,8 @@ class ImportConfirm(BaseModel):
     category: Category
     index: int = Field(default=0, ge=0, le=9)
     size: GarmentSize | None = None
+    # The user's "Rotate" taps on the preview: degrees clockwise to turn the chosen photo.
+    rotate: Literal[0, 90, 180, 270] = 0
 
 
 class DonationRequest(BaseModel):

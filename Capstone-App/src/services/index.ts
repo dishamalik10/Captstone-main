@@ -268,9 +268,9 @@ export const wardrobeService = {
     return mapPreview((await api.post<ApiImportPreview>('/wardrobe/import-link/preview', { user_id: userId, url })).data);
   },
   /** Save the item: the chosen cut-out, or the original photo, in the user's category. */
-  async confirmImport(previewId: string, choice: 'cutout' | 'original', category: ClothingCategory, index = 0, sizeLabel?: string): Promise<ClothingItem> {
+  async confirmImport(previewId: string, choice: 'cutout' | 'original', category: ClothingCategory, index = 0, sizeLabel?: string, rotate: 0 | 90 | 180 | 270 = 0): Promise<ClothingItem> {
     const { data } = await api.post<ApiClothingItem>(`/wardrobe/imports/${encodeURIComponent(previewId)}/confirm`, {
-      choice, category: categoryToApi[category], index,
+      choice, category: categoryToApi[category], index, rotate,
       ...(sizeLabel?.trim() ? { size: { label: sizeLabel.trim() } } : {}),
     });
     return mapItem(data);

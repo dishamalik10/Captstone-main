@@ -506,7 +506,7 @@ def test_remove_model_recuts_photo_and_reclassifies(monkeypatch):
         prediction("Dress", "Jersey Fancy", "Pink", "Dress"),  # after the cut-out
     ])
     monkeypatch.setattr(vision_service, "predict", lambda _: next(predictions))
-    monkeypatch.setattr(main_module, "cutout_garment", lambda image, category=None: None)  # no person found
+    monkeypatch.setattr(main_module, "cutout_garment", lambda image, category=None, confidence=None: None)  # nothing to cut out
 
     with TestClient(app) as client:
         account = client.post("/auth/signup", json={"full_name": "Cutout Owner", "email": "cutout-owner@example.com", "password": "secure-pass-123"})
@@ -524,7 +524,7 @@ def test_remove_model_recuts_photo_and_reclassifies(monkeypatch):
         # The item's stored category is passed, so only that garment is cut out (4.2b).
         asked = []
         monkeypatch.setattr(main_module, "cutout_garment",
-                            lambda image, category=None: asked.append(category) or Image.new("RGB", (40, 80), (220, 150, 170)))
+                            lambda image, category=None, confidence=None: asked.append(category) or Image.new("RGB", (40, 80), (220, 150, 170)))
         fixed = client.post(f"/wardrobe/{user_id}/{item['item_id']}/remove-model", headers=auth)
         assert fixed.status_code == 200, fixed.text
         body = fixed.json()

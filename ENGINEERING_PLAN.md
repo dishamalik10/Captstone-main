@@ -184,7 +184,7 @@ Not yet verified for 4.11:
    - `POST /wardrobe/imports/{preview_id}/confirm` with `{choice, category}` creates the item.
    - Unconfirmed previews and their temporary files expire after **1 hour**.
 5. **Classify (LQ6).** The CNN runs on the chosen cut-out. If its category disagrees with the user's, **the user's category wins**: the CNN's subcategory and colour are kept, and the item is flagged `needs_review`.
-6. **Scope (LQ5).** The same flow replaces the old cut-out for **camera uploads** and the **"Remove model from photo"** action (`POST /wardrobe/{id}/remove-model`). The MediaPipe "keep all clothes" cut-out in `garment_cutout.py` is **deleted, with no dual path**. **ISNet stays**, because it does a different job: background removal for flat-lay garments in try-on.
+6. **Scope (LQ5).** The same flow replaces the old cut-out for **camera uploads** and the **"Remove model from photo"** action (`POST /wardrobe/{id}/remove-model`). The MediaPipe "keep all clothes" cut-out in `garment_cutout.py` is **deleted, with no dual path**. **ISNet stays**, because it does a different job: background removal for flat-lay garments in try-on. (2026-12-05: ISNet now also cuts out uploaded flat lays; see "Flat-lay cut-outs" in the decision log.)
 7. **Licence (LQ11).** The model's licence is "other", pointing to the NVlabs SegFormer licence, which is believed to be non-commercial. That's accepted for a free, non-commercial release. Record it in `training/FASHION_DATASET_LICENSE_AUDIT.md`. Revisit, for example by switching to a commercially licensed hosted API such as Ximilar, if AURA ever makes money.
 8. **Tests.**
    - A fixture model photo (sweater + jeans) where the Top choice yields an Upper-clothes-only cut-out.
@@ -371,6 +371,28 @@ The owner is buying `aurastylist.in` from GoDaddy, and the whole app is deployed
 | LQ9 | Label mapping | As in the §4.2b table, with a 2% minimum area |
 | LQ10 | Plan placement | Step 4.2b; not a release blocker |
 | LQ11 | Licence | Accept non-commercial terms for a free release; record it; revisit if AURA is monetised. Read 2026-12-03: "research or evaluation purposes only"; kept on for 2 testers + judges (see Track 2 in the decision log) |
+
+### Flat-lay cut-outs (decided 2026-12-05)
+
+Problem: a garment photographed on a bed, floor or rug kept its background (pillow, floral sheet, slippers), and the CNN read a sideways tee on a floral sheet as a "Dress". Cut-outs ran only when a person was found. Decisions from the 2026-12-04/05 Q&A, after testing both models on 7 real photos (the owner's, not committed) and a full-length photo:
+
+| Q | Question | Decision |
+|---|---|---|
+| FQ1 | Scope | Camera/gallery uploads (preview and direct route) and "Remove model" (now "Remove background"). Shop-link imports unchanged |
+| FQ2 | Model | ISNet (already installed for try-on), in a short-lived child process, for photos with no person. SegFormer keeps the person check and worn-garment cut-outs. SegFormer on flat lays was tried: it labels a flat tee "Dress", with holes and bits of sheet |
+| FQ3 | UI | The existing preview, cut-out pre-selected; "Use the original photo" stays |
+| FQ4 | Flags | None new; `AURA_GARMENT_SEGMENTATION` gates it (SegFormer labels are needed for the checks); without ISNet installed, uploads behave as before |
+| FQ5 | Bar | Only the garment on white; worn-garment photos unchanged except as FQ6 says |
+| FQ6 | Person threshold | 2% → 0.3% of the frame (hair/face/arms/legs). A full-length photo measured 0.86%; clothes-only photos ≤ 0.02% |
+| FQ7 | Close-ups | Drop the cut-out (keep the original) when ISNet is unsure (alpha 0.1–0.9) on > 20% of the photo or its garment area differs from SegFormer's by > 0.15 |
+| FQ8 | Preview shape | One "Garment" cut-out under every category; API shape unchanged |
+| FQ9 | Hint | "Photograph the whole piece laid flat or on a hanger, with some space around it." |
+| FQ10 | Sideways photos | CNN at 0/90/270°, turn only if the best beats 0° by ≥ 0.2 confidence; plus a "Rotate" control on the preview (`ImportConfirm.rotate`, optional, default 0, clockwise) |
+| FQ11 | Time | Up to ~5 s extra per flat lay accepted |
+
+- **Progress (2026-12-05, branch `flat-lay-cutout`): implemented.** `garment_cutout.flat_lay` / `flat_lay_cutout` / `upright`; ISNet via `garment_segmenter.run_in_child` (SegFormer's child runner, now shared; one heavy child at a time); `vision_service.type_confidence`; flat-lay previews suggest the category from the cut-out (found in the end-to-end run: the original photo still said "Dress"). Measured: API process RSS unchanged across three flat-lay runs (ISNet only in the child); the flat-lay step (ISNet + 3 CNN passes) takes 4.6–4.7 s on the 16 GB Mac. Owner's photos: 4 of 4 flat lays with visible background cut cleanly; the two sideways ones turned upright (tee: "Jumpsuit" 0.26 → "T-shirt" 0.97, saved as Top/T-shirt/Dark Grey); full-length photo now found as a person, shirt and trousers offered separately.
+- **Known misses:** a close-up of a navy tee passes the checks with only its print kept (both models call the tee background); the user rejects it in the preview. The direct `/wardrobe/upload` route (unused by the app) has no preview, so such a miss would be saved there. A hanger stays in the cut-out. A full-length photo's suggested category came out "Outerwear" (CNN on the whole photo; unchanged behaviour).
+- **Unverified:** the Rotate control and new texts on a phone or in a browser; the hosted 16 GB host with the change deployed.
 
 ### Virtual Look fit (2026-11-27)
 
