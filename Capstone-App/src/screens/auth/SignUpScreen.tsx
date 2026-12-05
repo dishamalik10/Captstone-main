@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Alert, View, Text, Pressable } from 'react-native';
+import { Text, Pressable } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { AuthScaffold, OrDivider } from '@/components/shared/AuthScaffold';
+import { AuthScaffold } from '@/components/shared/AuthScaffold';
 import { getPasswordStrength, validateEmail } from '@/utils/helpers';
 import { PasswordStrength } from '@/components/shared/PasswordStrength';
 
@@ -12,12 +12,6 @@ interface SignUpScreenProps {
   onPrivacy?: () => void;
   loading?: boolean;
 }
-
-const SOCIAL = [
-  { id: 'google', label: 'Continue with Google', icon: 'logo-google' as const },
-  { id: 'apple', label: 'Continue with Apple', icon: 'logo-apple' as const },
-  { id: 'facebook', label: 'Continue with Facebook', icon: 'logo-facebook' as const },
-];
 
 export function SignUpScreen({ onSignUp, onLogin, onPrivacy, loading }: SignUpScreenProps) {
   const [fullName, setFullName] = useState('');
@@ -94,22 +88,6 @@ export function SignUpScreen({ onSignUp, onLogin, onPrivacy, loading }: SignUpSc
           </Text>
         </Pressable>
       ) : null}
-
-      <OrDivider />
-
-      <View className="gap-3">
-        {SOCIAL.map((s) => (
-          <Button
-            key={s.id}
-            variant="secondary"
-            label={s.label}
-            icon={s.icon}
-            onPress={() => {
-              Alert.alert('Not configured', `${s.label} requires its provider credentials.`);
-            }}
-          />
-        ))}
-      </View>
     </AuthScaffold>
   );
 }
