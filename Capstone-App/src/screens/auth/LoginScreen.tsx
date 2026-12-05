@@ -4,7 +4,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { AuthScaffold, OrDivider } from '@/components/shared/AuthScaffold';
+import { AuthScaffold } from '@/components/shared/AuthScaffold';
 import { validateEmail } from '@/utils/helpers';
 import { hapticLight } from '@/utils/haptics';
 import { useThemeColors } from '@/hooks/useThemeColors';
@@ -15,12 +15,6 @@ interface LoginScreenProps {
   onForgotPassword: () => void;
   loading?: boolean;
 }
-
-const SOCIAL = [
-  { id: 'google', label: 'Continue with Google', icon: 'logo-google' as const },
-  { id: 'apple', label: 'Continue with Apple', icon: 'logo-apple' as const },
-  { id: 'facebook', label: 'Continue with Facebook', icon: 'logo-facebook' as const },
-];
 
 export function LoginScreen({ onLogin, onSignUp, onForgotPassword, loading }: LoginScreenProps) {
   const palette = useThemeColors();
@@ -117,22 +111,6 @@ export function LoginScreen({ onLogin, onSignUp, onForgotPassword, loading }: Lo
           <Text className="text-text-primary font-body-medium">Use biometric login</Text>
         </Pressable>
       )}
-
-      <OrDivider />
-
-      <View className="gap-3">
-        {SOCIAL.map((s) => (
-          <Button
-            key={s.id}
-            variant="secondary"
-            label={s.label}
-            icon={s.icon}
-            onPress={() => {
-              Alert.alert('Not configured', `${s.label} requires its provider credentials.`);
-            }}
-          />
-        ))}
-      </View>
     </AuthScaffold>
   );
 }
