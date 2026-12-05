@@ -629,21 +629,26 @@ class _GarmentCutter:
     def available(self) -> bool:
         return self.path.is_file()
 
-    def cut(self, image: Image.Image) -> Image.Image:
-        """Garment on white, cropped to the garment. Falls back to the photo if no model."""
-        image = ImageOps.exif_transpose(image).convert("RGB")
-        if not self.available():
-            return image
+    def alpha(self, image: Image.Image) -> np.ndarray:
+        """ISNet's foreground map for ``image``: 1024x1024 floats in 0..1 (min-max scaled).
+        Loads the model into *this* process; the API calls it from a child process."""
         import onnxruntime as ort
 
         with self._lock:
             if self._session is None:
                 self._session = ort.InferenceSession(str(self.path), providers=["CPUExecutionProvider"])
-            resized = np.asarray(image.resize((1024, 1024), Image.LANCZOS), dtype=np.float32) / 255.0
+            resized = np.asarray(image.convert("RGB").resize((1024, 1024), Image.LANCZOS), dtype=np.float32) / 255.0
             tensor = ((resized - 0.5) / 1.0).transpose(2, 0, 1)[None].astype(np.float32)
             output = self._session.run(None, {self._session.get_inputs()[0].name: tensor})[0][0, 0]
         low, high = float(output.min()), float(output.max())
-        alpha = (output - low) / max(1e-6, high - low)
+        return ((output - low) / max(1e-6, high - low)).astype(np.float32)
+
+    def cut(self, image: Image.Image) -> Image.Image:
+        """Garment on white, cropped to the garment. Falls back to the photo if no model."""
+        image = ImageOps.exif_transpose(image).convert("RGB")
+        if not self.available():
+            return image
+        alpha = self.alpha(image)
         alpha_img = Image.fromarray((alpha * 255).astype(np.uint8)).resize(image.size, Image.LANCZOS)
         alpha_arr = np.asarray(alpha_img)
         ys, xs = np.nonzero(alpha_arr > 128)

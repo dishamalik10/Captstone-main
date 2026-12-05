@@ -805,8 +805,9 @@ def read_preferences(
 
 def _isolate_garment(path: Path) -> tuple[Path, bool]:
     """If the photo shows someone wearing the item, keep only that garment on white
-    (the garment the CNN sees in the whole photo). Returns the photo to use and whether
-    it was cut out. The app's preview flow lets the user choose instead (4.2b)."""
+    (the garment the CNN sees in the whole photo); if it shows no person, remove the
+    background and turn it upright. Returns the photo to use and whether it was cut out.
+    The app's preview flow lets the user choose instead (4.2b)."""
     from PIL import Image, ImageOps
 
     try:
@@ -826,7 +827,11 @@ def _isolate_garment(path: Path) -> tuple[Path, bool]:
             category = None
         found = garment_cutout.candidates(photo, labels, category) if category else []
         garment = found[0].image if found else cutout_garment(photo)
-    elif labels is None:
+    elif labels is not None:
+        degrees, photo, garment = garment_cutout.flat_lay(photo, labels, vision_service.type_confidence)
+        if garment is None and degrees:
+            photo.save(path)  # no cut-out, but the photo is kept upright
+    else:
         garment = cutout_garment(photo)  # tests replace this; without SegFormer it returns None
     if garment is None:
         return path, False
@@ -943,7 +948,7 @@ def preview_upload(
     if len(content) > settings.max_upload_bytes:
         raise HTTPException(413, "Image is larger than the configured upload limit.")
     content, _content_type, _suffix = reencode(content)
-    return _preview(owner_id, content)
+    return _preview(owner_id, content, confidence=vision_service.type_confidence)
 
 
 @app.post("/wardrobe/imports/{preview_id}/confirm", response_model=ClothingItemResponse, status_code=201)
@@ -957,7 +962,8 @@ def confirm_import(
     flagged for review."""
     owner_id = auth[0]["id"]
     try:
-        path, source = import_previews.take(owner_id, preview_id, payload.choice, payload.category, payload.index)
+        path, source = import_previews.take(owner_id, preview_id, payload.choice, payload.category, payload.index,
+                                            payload.rotate)
     except import_previews.PreviewError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
     try:
@@ -987,7 +993,8 @@ def remove_model_from_photo(
     item_id: str,
     auth: tuple[dict, str] = Depends(per_user("upload")),
 ) -> dict:
-    """Re-cut an existing item's photo to just the garment and re-run the CNN on it."""
+    """Re-cut an existing item's photo to just the garment (removing the person wearing it,
+    or the background of a flat lay) and re-run the CNN on it."""
     owner_id = require_owner(user_id, auth)
     record = rows(
         "SELECT image_path FROM clothing_items WHERE user_id=? AND item_id=?", (owner_id, item_id),
@@ -1000,14 +1007,15 @@ def remove_model_from_photo(
     category = rows("SELECT category FROM clothing_items WHERE item_id=?", (item_id,))[0]["category"]
     try:
         with image_slot(), Image.open(original) as photo:
-            # The item's category is already known, so only that garment is kept.
-            garment = cutout_garment(ImageOps.exif_transpose(photo), category)
+            # The item's category is already known, so only that garment is kept. A photo
+            # with no person in it has its background removed and is turned upright.
+            garment = cutout_garment(ImageOps.exif_transpose(photo), category, vision_service.type_confidence)
     except ImageBusyError as exc:
         raise HTTPException(503, str(exc)) from exc
     except OSError as exc:
         raise HTTPException(422, "This item's photo could not be read.") from exc
     if garment is None:
-        raise HTTPException(422, "No person was found wearing this item, so there is nothing to remove.")
+        raise HTTPException(422, "The garment couldn't be separated from this photo, so it was left as it is.")
     cut_path = settings.upload_dir / f"{uuid.uuid4().hex}-garment.jpg"
     garment.save(cut_path, format="JPEG", quality=92)
     try:

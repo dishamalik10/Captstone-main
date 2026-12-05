@@ -196,6 +196,11 @@ class VisionService:
             "top_3": choices,
         }
 
+    def type_confidence(self, image: Image.Image) -> float:
+        """The CNN's top product-type confidence for an image in memory (used to find which
+        way up a flat-lay photo is)."""
+        return float(self._run(image.convert("RGB"))["product_type"].max())
+
     def predict(self, image_path: Path) -> dict[str, Any]:
         image = self._open(image_path)
         # A center crop supplies a rough pixel sample alongside the model's
