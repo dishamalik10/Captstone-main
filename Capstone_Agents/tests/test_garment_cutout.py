@@ -131,6 +131,22 @@ def test_an_unsure_or_disagreeing_flat_lay_cutout_keeps_the_original(isnet):
     assert garment_cutout.flat_lay_cutout(photo, labels) is not None
 
 
+def test_a_print_on_a_close_up_keeps_the_original(isnet):
+    """A tee filling the frame: ISNet keeps only its print, a small island on plain navy."""
+    labels = np.full((200, 200), LABEL["Background"], dtype=np.uint8)
+    labels[80:120, 80:120] = LABEL["Upper-clothes"]  # SegFormer agrees: just the print
+    pixels = np.full((200, 200, 3), (20, 30, 60), dtype=np.uint8)  # plain navy tee
+    pixels[80:120, 80:120] = (230, 200, 120)  # the print
+    photo = Image.fromarray(pixels)
+    isnet(isnet_like(labels))
+    assert garment_cutout.flat_lay_cutout(photo, labels) is None
+    # The same small piece on a busy background is still cut out.
+    rng = np.random.default_rng(1)
+    busy = rng.integers(0, 255, (200, 200, 3), dtype=np.uint8)
+    busy[80:120, 80:120] = (230, 200, 120)
+    assert garment_cutout.flat_lay_cutout(Image.fromarray(busy), labels) is not None
+
+
 def test_a_full_length_photo_counts_as_a_person():
     """A face filling under 1% of the frame (full-length photo, hands in pockets) is a
     person; the old 2% threshold missed it. Clothes-only photos measured <= 0.02%."""

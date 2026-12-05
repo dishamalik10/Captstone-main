@@ -49,6 +49,12 @@ CATEGORIES = ("Top", "Bottom", "Dress", "Outerwear", "Footwear", "Accessory")
 # apart; ruined close-ups 0.44-0.47 unsure or 0.4-0.85 apart.
 FLAT_LAY_MAX_UNSURE = 0.2
 FLAT_LAY_MAX_DISAGREEMENT = 0.15
+# A small island on a plain surround is a print on a close-up, not a garment (a navy tee
+# filling the frame gave a cut-out of its print only: 18% of the photo, surround colour
+# spread 22). Good cut-outs measured >= 37%; surround spread 19-162. Rejecting a small
+# garment on a plain floor only keeps its original photo, as before.
+FLAT_LAY_MIN_ISLAND = 0.25
+FLAT_LAY_PLAIN_SURROUND = 30.0
 ISNET_TIMEOUT_SECONDS = 60
 # The CNN's best rotation must beat the photo as it is by this much confidence.
 UPRIGHT_MARGIN = 0.2
@@ -183,7 +189,21 @@ def flat_lay_cutout(image: Image.Image, labels: np.ndarray) -> Image.Image | Non
     if garment < MIN_GARMENT_FRACTION or unsure > FLAT_LAY_MAX_UNSURE \
             or abs(garment - segformer) > FLAT_LAY_MAX_DISAGREEMENT:
         return None
+    if garment < FLAT_LAY_MIN_ISLAND and _surround_spread(image, alpha > 0.5) < FLAT_LAY_PLAIN_SURROUND:
+        return None
     return _render(image, alpha > 0.5)
+
+
+def _surround_spread(image: Image.Image, keep: np.ndarray) -> float:
+    """How varied the colour just outside the kept region is: the median distance (summed
+    over RGB, 0-255 each) from the median colour of a band ~2% of the photo wide."""
+    size = keep.shape[1], keep.shape[0]
+    mask = Image.fromarray((keep * 255).astype(np.uint8))
+    band = (np.asarray(mask.filter(ImageFilter.MaxFilter(41))) > 0) & ~keep
+    if not band.any():
+        return float("inf")
+    pixels = np.asarray(image.convert("RGB").resize(size), dtype=np.float32)[band]
+    return float(np.median(np.abs(pixels - np.median(pixels, axis=0)).sum(axis=1)))
 
 
 def rotate(image: Image.Image, degrees: int) -> Image.Image:
